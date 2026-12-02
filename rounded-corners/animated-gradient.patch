@@ -1,0 +1,256 @@
+diff --git a/src/Effect.cpp b/src/Effect.cpp
+index ed99c9f..219e714 100644
+--- a/src/Effect.cpp
++++ b/src/Effect.cpp
+@@ -83,6 +83,7 @@ void ShapeCorners::Effect::WriteBreezeConfig(bool set_disabled)
+ 
+ ShapeCorners::Effect::Effect()
+ {
++    qInfo() << "ShapeCorners: ashlar build (theme palette + post-paint border v2 + zen)";
+     // Read configuration and initialize the effect.
+     reconfigure(ReconfigureAll);
+ 
+@@ -112,6 +113,8 @@ void ShapeCorners::Effect::reconfigure(const ReconfigureFlags flags)
+ 
+     // Reload configuration settings.
+     Config::self()->read();
++    // Zen mode (ZenDesktops) can change which windows are drawn at all.
++    KWin::effects->addRepaintFull();
+ 
+     if (!m_animation) {
+         m_animation = std::make_unique<Animation>();
+@@ -202,6 +205,30 @@ void ShapeCorners::Effect::prePaintWindow(KWin::EffectWindow *kwindow, KWin::Win
+ #endif // KWIN_EFFECT_API_VERSION >= 237
+ }
+ 
++void ShapeCorners::Effect::postPaintScreen()
++{
++    OffscreenEffect::postPaintScreen();
++    // Queue the NEXT frame after KWin has consumed this frame's damage.
++    // Doing this in prePaintWindow makes an idle window stop animating.
++    auto *kwindow = KWin::effects->activeWindow();
++    auto *window = kwindow ? m_windowManager->findWindow(kwindow) : nullptr;
++    if (!m_shaderManager.IsValid() || !window || !window->hasEffect(true)) {
++        return;
++    }
++    // A turning gradient border needs a new frame every frame, but only the
++    // border band of the focused window: repaint just that strip.
++    if (window->isActive() && window->hasOutline() && Shader::gradientTurns()) {
++        const auto geo  = kwindow->frameGeometry();
++        const auto band = std::max<qreal>(window->currentConfig.cornerRadius, window->currentConfig.outline.size) + 2.0;
++        const auto w = geo.width(), h = geo.height();
++        kwindow->addRepaint(KWin::RectF(0, 0, w, band));
++        kwindow->addRepaint(KWin::RectF(0, h - band, w, band));
++        kwindow->addRepaint(KWin::RectF(0, 0, band, h));
++        kwindow->addRepaint(KWin::RectF(w - band, 0, band, h));
++    }
++
++}
++
+ bool ShapeCorners::Effect::supported()
+ {
+     // The effect is supported if OpenGL compositing is enabled.
+diff --git a/src/Effect.h b/src/Effect.h
+index a457746..221428a 100644
+--- a/src/Effect.h
++++ b/src/Effect.h
+@@ -70,6 +70,7 @@ namespace ShapeCorners
+          * @param flags The reconfiguration flags.
+          */
+         void reconfigure(ReconfigureFlags flags) override;
++        void postPaintScreen() override;
+ 
+         /**
+          * @brief Prepares a window for painting.
+diff --git a/src/Shader.cpp b/src/Shader.cpp
+index d1a589a..d387efb 100644
+--- a/src/Shader.cpp
++++ b/src/Shader.cpp
+@@ -2,6 +2,9 @@
+ #include "Shader.h"
+ #include <QFile>
+ #include <QStandardPaths>
++#include <chrono>
++#include <cmath>
++#include <effect/effecthandler.h>
+ #include <core/pixelgrid.h>
+ #include <effect/effect.h>
+ #include <effect/effectwindow.h>
+@@ -102,6 +105,22 @@ bool ShapeCorners::Shader::IsValid() const
+ #endif
+ }
+ 
++bool ShapeCorners::Shader::gradientTurns()
++{
++    return Config::outlineGradientSpeed() > 0 && Config::outlineIsGradient()
++        && KWin::effects->animationTimeFactor() > 0;
++}
++
++float ShapeCorners::Shader::animatedAngle(const float base)
++{
++    if (!gradientTurns()) {
++        return base;
++    }
++    static const auto start = std::chrono::steady_clock::now();
++    const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
++    return static_cast<float>(std::fmod(base + seconds * Config::outlineGradientSpeed(), 360.0));
++}
++
+ void ShapeCorners::Shader::Bind(const Window &window, const double scale) const
+ {
+     if (!IsValid()) {
+@@ -154,7 +173,7 @@ void ShapeCorners::Shader::Bind(const Window &window, const double scale) const
+         // color1 == color2 gives a solid outline; they differ only when a gradient is configured.
+         m_shader->setUniform(m_shader_outlineColor1, outline.color1.toQColor());
+         m_shader->setUniform(m_shader_outlineColor2, outline.color2.toQColor());
+-        m_shader->setUniform(m_shader_outlineAngle, outline.angle);
++        m_shader->setUniform(m_shader_outlineAngle, window.isActive() ? animatedAngle(outline.angle) : outline.angle);
+         m_shader->setUniform(m_shader_secondOutlineColor1, secondOutline.color1.toQColor());
+         m_shader->setUniform(m_shader_secondOutlineColor2, secondOutline.color2.toQColor());
+         m_shader->setUniform(m_shader_secondOutlineAngle, secondOutline.angle);
+diff --git a/src/Shader.h b/src/Shader.h
+index d9df2a1..6f2164b 100644
+--- a/src/Shader.h
++++ b/src/Shader.h
+@@ -58,6 +58,11 @@ namespace ShapeCorners
+          */
+         void Bind(const Window &window, double scale) const;
+ 
++        /// Whether the focused window's gradient is set to turn (and animations are on).
++        static bool gradientTurns();
++        /// The gradient angle for now: base, plus the turn since the effect started.
++        static float animatedAngle(float base);
++
+         /**
+          * \brief Pop the shader from the stack of rendering.
+          * \note  This needs to be called after each window is rendered.
+diff --git a/src/Window.cpp b/src/Window.cpp
+index 8f3ccf3..5b772b5 100644
+--- a/src/Window.cpp
++++ b/src/Window.cpp
+@@ -3,6 +3,7 @@
+ #include <effect/effecthandler.h>
+ #include "Config.h"
+ #include "WindowConfig.h"
++#include <virtualdesktops.h>
+ 
+ ShapeCorners::Window::Window(KWin::EffectWindow *kwindow) :
+     w(kwindow), lastAnimationDuration(Config::animationDuration()), currentConfig(WindowConfig::inactiveWindowConfig())
+@@ -22,7 +23,7 @@ bool ShapeCorners::Window::hasEffect(const bool isPainting) const
+         !isIncluded) {
+         return false;
+     }
+-    if (isExcluded) {
++    if (isExcluded || isZen()) {
+         return false;
+     }
+     if (!hasRoundCorners() && !hasOutline()) {
+@@ -39,6 +40,27 @@ bool ShapeCorners::Window::hasEffect(const bool isPainting) const
+     return true;
+ }
+ 
++bool ShapeCorners::Window::isZen() const
++{
++    const auto zen = Config::zenDesktops();
++    if (zen.isEmpty()) {
++        return false;
++    }
++    if (zen.contains(QStringLiteral("*"))) {
++        return true;
++    }
++    if (w->isOnAllDesktops() || w->isOnCurrentDesktop()) {
++        const auto *current = KWin::effects->currentDesktop();
++        return current && zen.contains(current->id());
++    }
++    for (const auto *desktop: w->desktops()) {
++        if (desktop && zen.contains(desktop->id())) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ bool ShapeCorners::Window::hasRoundCorners() const
+ {
+     if (currentConfig.cornerRadius <= 0) {
+diff --git a/src/Window.h b/src/Window.h
+index 5c3cde1..c5093e6 100644
+--- a/src/Window.h
++++ b/src/Window.h
+@@ -121,6 +121,12 @@ namespace ShapeCorners
+         [[nodiscard]]
+         bool hasEffect(bool isPainting) const;
+ 
++        /**
++         * @brief Whether Zen mode (kwinrc ZenDesktops) hides this window's corners and outline.
++         */
++        [[nodiscard]]
++        bool isZen() const;
++
+         /**
+          * @brief Serializes window information to JSON.
+          * @return QJsonObject containing window class and caption.
+diff --git a/src/WindowConfig.cpp b/src/WindowConfig.cpp
+index 546d922..f73f1de 100644
+--- a/src/WindowConfig.cpp
++++ b/src/WindowConfig.cpp
+@@ -154,7 +154,12 @@ ShapeCorners::WindowConfig ShapeCorners::WindowConfig::activeWindowConfig()
+     config.outline.color1 =
+             resolveColor(palette, group, Config::activeOutlineUsePalette(), Config::activeOutlinePalette(),
+                          Config::outlineColor(), Config::activeOutlineAlpha());
+-    applyGradient(config.outline, Config::outlineIsGradient(), Config::outlineColor2(), Config::outlineGradientAngle());
++    QColor secondColor = Config::outlineColor2();
++    if (Config::activeOutlineColor2UsePalette()) {
++        secondColor = palette.color(group, static_cast<QPalette::ColorRole>(Config::activeOutlinePalette2()));
++        secondColor.setAlpha(Config::activeOutlineAlpha());
++    }
++    applyGradient(config.outline, Config::outlineIsGradient(), secondColor, Config::outlineGradientAngle());
+ 
+     config.secondOutline.size = static_cast<float>(Config::secondOutlineThickness());
+     config.secondOutline.color1 =
+diff --git a/src/kcm/options.kcfg b/src/kcm/options.kcfg
+index 4c34714..f5b9e02 100644
+--- a/src/kcm/options.kcfg
++++ b/src/kcm/options.kcfg
+@@ -135,6 +135,14 @@
+         <entry name="OutlineColor2" type="Color">
+             <default>black</default>
+         </entry>
++        <entry name="ActiveOutlineColor2UsePalette" type="Bool">
++            <default>false</default>
++        </entry>
++        <entry name="ActiveOutlinePalette2" type="UInt">
++            <default>0</default>
++            <min>0</min>
++            <max>20</max>
++        </entry>
+         <entry name="InactiveOutlineColor2" type="Color">
+             <default>black</default>
+         </entry>
+@@ -143,6 +151,14 @@
+             <min>0</min>
+             <max>360</max>
+         </entry>
++        <!-- Hyprland-style animated border: the focused window's gradient turns
++             at this many degrees per second. 0 = still. Pauses while KDE
++             animations are off (animation speed "instant"). -->
++        <entry name="OutlineGradientSpeed" type="Int">
++            <default>0</default>
++            <min>0</min>
++            <max>720</max>
++        </entry>
+         <entry name="InactiveOutlineGradientAngle" type="Int">
+             <default>45</default>
+             <min>0</min>
+@@ -299,6 +315,11 @@
+         </entry>
+         <entry name="Exclusions" type="StringList">
+         </entry>
++        <!-- Ashlar Zen mode (Meta+Z): no rounding or outline for windows
++             on these virtual desktops (desktop ids), or on every desktop with "*".
++             Written by tools/ashlar-helper; empty when Zen is off. -->
++        <entry name="ZenDesktops" type="StringList">
++        </entry>
+         <entry name="IncludeNormalWindows" type="Bool">
+             <default>true</default>
+         </entry>

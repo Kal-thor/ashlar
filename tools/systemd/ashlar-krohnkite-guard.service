@@ -1,0 +1,15 @@
+[Unit]
+Description=Check Krohnkite still provides what the Ashlar setup relies on
+Documentation=man:systemd.path(5)
+# What it checks: source: tools/krohnkite-deps.json
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+# Notifies only when the Krohnkite version changed since the last check.
+ExecStart=%h/.local/bin/ashlar-krohnkite-guard --notify --quiet
+# 0 = ok, 1 = something missing, 2 = mirrored code to review: all are reports, not unit failures.
+SuccessExitStatus=1 2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Battery saver: lighter visuals while the power profile is Power Save
+# What it does and why: source: tools/ashlar-battery-saver
+# The script execs the small C watcher (tools/profile-watch), which runs
+# "ashlar-battery-saver --follow <profile>" on each profile change.
+After=plasma-kwin_wayland.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/ashlar-battery-saver
+# Stopping it (logout, or Automatic switched off) puts everything back.
+ExecStopPost=%h/.local/bin/ashlar-battery-saver --off
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

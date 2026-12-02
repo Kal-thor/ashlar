@@ -1,0 +1,314 @@
+--- a/src/_types.ts
++++ b/src/_types.ts
+@@ -303,6 +303,11 @@
+ 
+   Rotate: "Rotate",
+   RotatePart: "RotatePart",
++  SwapSplit: "SwapSplit",
++  PreselectLeft: "PreselectLeft",
++  PreselectRight: "PreselectRight",
++  PreselectUp: "PreselectUp",
++  PreselectDown: "PreselectDown",
+ 
+   ToggleDock: "ToggleDock",
+ 
+--- a/src/driver/kwinshortcut.ts
++++ b/src/driver/kwinshortcut.ts
+@@ -105,6 +105,26 @@
+     defaultAction: KrohnkiteAction.RotatePart,
+     defaultRegisterAction: KrohnkiteAction.Rotate,
+   },
++  SwapSplitSC: {
++    defaultAction: KrohnkiteAction.SwapSplit,
++    defaultRegisterAction: null,
++  },
++  PreselectLeftSC: {
++    defaultAction: KrohnkiteAction.PreselectLeft,
++    defaultRegisterAction: null,
++  },
++  PreselectRightSC: {
++    defaultAction: KrohnkiteAction.PreselectRight,
++    defaultRegisterAction: null,
++  },
++  PreselectUpSC: {
++    defaultAction: KrohnkiteAction.PreselectUp,
++    defaultRegisterAction: null,
++  },
++  PreselectDownSC: {
++    defaultAction: KrohnkiteAction.PreselectDown,
++    defaultRegisterAction: null,
++  },
+   SetMasterSC: {
+     defaultAction: KrohnkiteAction.SetMaster,
+     defaultRegisterAction: null,
+--- a/res/shortcuts.qml
++++ b/res/shortcuts.qml
+@@ -181,6 +181,41 @@
+         sequence: "Meta+Shift+R";
+     }
+     ShortcutHandler {
++        id: swapSplit;
++
++        name: "KrohnkiteSwapSplit";
++        text: "Krohnkite: Swap Split";
++        sequence: "";
++    }
++    ShortcutHandler {
++        id: preselectLeft;
++
++        name: "KrohnkitePreselectLeft";
++        text: "Krohnkite: Preselect Left";
++        sequence: "";
++    }
++    ShortcutHandler {
++        id: preselectRight;
++
++        name: "KrohnkitePreselectRight";
++        text: "Krohnkite: Preselect Right";
++        sequence: "";
++    }
++    ShortcutHandler {
++        id: preselectUp;
++
++        name: "KrohnkitePreselectUp";
++        text: "Krohnkite: Preselect Up";
++        sequence: "";
++    }
++    ShortcutHandler {
++        id: preselectDown;
++
++        name: "KrohnkitePreselectDown";
++        text: "Krohnkite: Preselect Down";
++        sequence: "";
++    }
++    ShortcutHandler {
+         id: setMaster;
+ 
+         name: "KrohnkiteSetMaster";
+@@ -318,6 +353,11 @@
+         { name: "LayoutChooserSC", hdl: layoutChooser },
+         { name: "RotateSC", hdl: rotate },
+         { name: "RotatePartSC", hdl: rotatePart },
++        { name: "SwapSplitSC", hdl: swapSplit },
++        { name: "PreselectLeftSC", hdl: preselectLeft },
++        { name: "PreselectRightSC", hdl: preselectRight },
++        { name: "PreselectUpSC", hdl: preselectUp },
++        { name: "PreselectDownSC", hdl: preselectDown },
+         { name: "SetMasterSC", hdl: setMaster },
+         { name: "RaiseSurfaceCapacitySC", hdl: raiseSurfaceCapacity },
+         { name: "LowerSurfaceCapacitySC", hdl: lowerSurfaceCapacity },
+--- a/src/layouts/btreelayout.ts
++++ b/src/layouts/btreelayout.ts
+@@ -37,6 +37,12 @@
+   private lastMetrics: DwindleMetrics | null;
+   private dragSession: DragAction | null;
+   private dragKey: string | null;
++  /** Where the next window opens next to a given window (Preselect*). */
++  private preselection: {
++    windowId: string;
++    dir: DwindleDir;
++    before: boolean;
++  } | null;
+ 
+   constructor(capacity?: number | null) {
+     this.capacity = capacity !== undefined ? capacity : null;
+@@ -47,6 +53,7 @@
+     this.lastMetrics = null;
+     this.dragSession = null;
+     this.dragKey = null;
++    this.preselection = null;
+   }
+ 
+   public apply(
+@@ -147,6 +154,16 @@
+         return true;
+       case KrohnkiteAction.RotatePart:
+         return this.tree.toggleSplit(window.id);
++      case KrohnkiteAction.SwapSplit:
++        return this.tree.swapSides(window.id);
++      case KrohnkiteAction.PreselectLeft:
++        return this.preselect(ctx, window, "h", true);
++      case KrohnkiteAction.PreselectRight:
++        return this.preselect(ctx, window, "h", false);
++      case KrohnkiteAction.PreselectUp:
++        return this.preselect(ctx, window, "v", true);
++      case KrohnkiteAction.PreselectDown:
++        return this.preselect(ctx, window, "v", false);
+       case KrohnkiteAction.SetMaster:
+         /* Dwindle has no master window; keep the focus where it is. */
+         ctx.showNotification("BTree: no master");
+@@ -184,6 +201,11 @@
+     for (const windowId of this.tree.order) {
+       if (ctx.getWindowById(windowId) === null) this.tree.remove(windowId);
+     }
++    if (
++      this.preselection !== null &&
++      this.tree.find(this.preselection.windowId) === null
++    )
++      this.preselection = null;
+ 
+     const missing = tileables.filter(
+       (tileable) => this.tree.find(tileable.id) === null,
+@@ -247,7 +269,24 @@
+         continue;
+       }
+ 
+-      /* Split along the longer side of the window being split. */
++      /* A preselection on the anchor decides the side once (and locks the
++       * split); otherwise split along the longer side of the anchor. */
++      const preselected =
++        this.preselection !== null && this.preselection.windowId === anchorId
++          ? this.preselection
++          : null;
++      if (preselected !== null) {
++        this.preselection = null;
++        this.tree.insert(
++          tileable.id,
++          anchorId,
++          preselected.before,
++          preselected.dir,
++          true,
++        );
++        lastInserted = tileable.id;
++        continue;
++      }
+       const dir: DwindleDir =
+         anchorRect.width >= anchorRect.height ? "h" : "v";
+       this.tree.insert(
+@@ -260,6 +299,34 @@
+     }
+   }
+ 
++  /**
++   * Remember where the next window opens next to `window` (Hyprland's
++   * `layoutmsg preselect`). The same preselection again clears it.
++   */
++  private preselect(
++    ctx: EngineContext,
++    window: WindowClass,
++    dir: DwindleDir,
++    before: boolean,
++  ): boolean {
++    const current = this.preselection;
++    if (
++      current !== null &&
++      current.windowId === window.id &&
++      current.dir === dir &&
++      current.before === before
++    ) {
++      this.preselection = null;
++      ctx.showNotification("BTree: preselection cleared");
++      return true;
++    }
++    this.preselection = { windowId: window.id, dir, before };
++    const side =
++      dir === "h" ? (before ? "left" : "right") : before ? "above" : "below";
++    ctx.showNotification(`BTree: next window ${side}`);
++    return true;
++  }
++
+   private newWindowGoesFirst(): boolean {
+     return CONFIG.newWindowPosition === "first";
+   }
+--- a/tests/btreelayout.test.cjs
++++ b/tests/btreelayout.test.cjs
+@@ -32,6 +32,11 @@
+   'Rotate',
+   'RotatePart',
+   'SetMaster',
++  'PreselectLeft',
++  'PreselectRight',
++  'PreselectUp',
++  'PreselectDown',
++  'SwapSplit',
+ ];
+ 
+ function buildScene() {
+@@ -773,3 +778,87 @@
+   assert.deepEqual(geometryOf(w4), [805, 455, 392, 445]);
+   assert.deepEqual(geometryOf(w3), [1207, 455, 393, 445]);
+ });
++
++test('PreselectDown makes the next window open below the focused one', () => {
++  const scene = buildScene();
++  const a = addWindow(scene, 'a', { focusTime: 1 });
++  applyLayout(scene, ['a']);
++
++  assert.equal(shortcut(scene, a, scene.api.KrohnkiteAction.PreselectDown), true);
++  const b = addWindow(scene, 'b');
++  applyLayout(scene, ['a', 'b']);
++
++  /* A wide tile would split left/right; the preselection stacks it. */
++  assert.deepEqual(geometryOf(a), [0, 0, 1600, 445]);
++  assert.deepEqual(geometryOf(b), [0, 455, 1600, 445]);
++});
++
++test('PreselectLeft and PreselectUp put the new window first', () => {
++  const scene = buildScene();
++  const a = addWindow(scene, 'a', { focusTime: 1 });
++  applyLayout(scene, ['a']);
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectLeft);
++  const b = addWindow(scene, 'b');
++  applyLayout(scene, ['a', 'b']);
++  assert.deepEqual(geometryOf(b), [0, 0, 795, 900]);
++  assert.deepEqual(geometryOf(a), [805, 0, 795, 900]);
++
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectUp);
++  a.focusTime = 5;
++  const c = addWindow(scene, 'c');
++  applyLayout(scene, ['a', 'b', 'c']);
++  assert.deepEqual(geometryOf(c), [805, 0, 795, 445]);
++  assert.deepEqual(geometryOf(a), [805, 455, 795, 445]);
++});
++
++test('a preselection is used once and pressing it again clears it', () => {
++  const scene = buildScene();
++  const a = addWindow(scene, 'a', { focusTime: 1 });
++  applyLayout(scene, ['a']);
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectDown);
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectDown);
++  const b = addWindow(scene, 'b');
++  applyLayout(scene, ['a', 'b']);
++  assert.deepEqual(geometryOf(b), [805, 0, 795, 900], 'cleared: longer-side rule');
++
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectDown);
++  const c = addWindow(scene, 'c');
++  applyLayout(scene, ['a', 'b', 'c']);
++  const d = addWindow(scene, 'd');
++  c.focusTime = 0;
++  applyLayout(scene, ['a', 'b', 'c', 'd']);
++  /* c used it (below a); d splits a again along its longer side. */
++  assert.deepEqual(geometryOf(c), [0, 455, 795, 445]);
++  assert.deepEqual(geometryOf(a), [0, 0, 392, 445]);
++  assert.deepEqual(geometryOf(d), [402, 0, 393, 445]);
++});
++
++test('a preselection on another window than the anchor is ignored', () => {
++  const scene = buildScene();
++  const a = addWindow(scene, 'a', { focusTime: 1 });
++  const b = addWindow(scene, 'b', { focusTime: 2 });
++  applyLayout(scene, ['a', 'b']);
++  shortcut(scene, a, scene.api.KrohnkiteAction.PreselectDown);
++  const c = addWindow(scene, 'c');
++  applyLayout(scene, ['a', 'b', 'c']);
++  /* b is the anchor (focused last, so the root on the left); a's
++   * preselection is not used for it. */
++  assert.deepEqual(geometryOf(b), [0, 0, 795, 445]);
++  assert.deepEqual(geometryOf(c), [0, 455, 795, 445]);
++  assert.deepEqual(geometryOf(a), [805, 0, 795, 900]);
++});
++
++test('SwapSplit swaps the two halves of the parent split', () => {
++  const scene = buildScene();
++  const a = addWindow(scene, 'a');
++  const b = addWindow(scene, 'b');
++  const c = addWindow(scene, 'c');
++  applyLayout(scene, ['a', 'b', 'c']);
++
++  /* a is a lone leaf; its sibling is the b/c group. */
++  assert.equal(shortcut(scene, a, scene.api.KrohnkiteAction.SwapSplit), true);
++  applyLayout(scene, ['a', 'b', 'c']);
++  assert.deepEqual(geometryOf(a), [805, 0, 795, 900]);
++  assert.deepEqual(geometryOf(b), [0, 0, 795, 445]);
++  assert.deepEqual(geometryOf(c), [0, 455, 795, 445]);
++});

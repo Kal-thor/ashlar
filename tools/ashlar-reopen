@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Reopen apps that were open before logout but didn't come back by themselves.
+
+Runs once at login (ashlar-reopen.service). The desktop-memory KWin script
+publishes the list ("reopen" in ~/.local/state/ashlar/desktop-memory.conf):
+apps it has a record for but no window from yet. After a grace period, so apps
+that restore themselves (Chromium, System Settings) get the chance to, each one
+still missing is launched through its .desktop file. Its window then appears,
+claims its record, and desktop memory moves it to the desktop it was on.
+
+Settings, in kwinrc [Script-ashlar-desktop-memory] (also on the Ashlar page):
+  Reopen=true|false            on by default
+  ReopenAfterSeconds=20        grace period after login
+  ReopenSkip=a,b,c             app ids / window classes never reopened (globs ok)
+
+    ashlar-reopen            normal login run
+    ashlar-reopen --dry-run  show what would be launched, launch nothing
+"""
+import argparse
+import configparser
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE = Path.home() / ".local/state/ashlar/desktop-memory.conf"
+# Windows that are tools or dialogs rather than apps you'd want reopened.
+ALWAYS_SKIP = ["kcm_*", "org.kde.spectacle", "spectacle", "org.kde.krunner", "krunner",
+               "org.kde.kdialog", "kdialog", "org.kde.polkit-kde-authentication-agent-1",
+               "xdg-desktop-portal-kde", "org.freedesktop.impl.portal.desktop.kde",
+               "org.kde.plasmashell", "plasmashell", "kwin_wayland",
+               "org.qt-project.qml"]  # the keybind cheat sheet overlay
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def kwin_setting(key: str, default: str) -> str:
+    out = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", "Script-ashlar-desktop-memory",
+                          "--key", key, "--default", default], capture_output=True, text=True)
+    return out.stdout.strip() or default
+
+
+MAX_WINDOWS = 6          # never open more than this many windows of one app
+WINDOW_WAIT = 12.0       # seconds to wait for a launched app's window
+
+
+def open_counts() -> dict:
+    """Open windows per app class, as last saved by the desktop-memory script."""
+    try:
+        m = re.search(r"^openCounts=(.*)$", STATE.read_text(encoding="utf-8"), re.M)
+        return json.loads(json.loads(m.group(1))) if m else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def reopen_windows(cls: str, wanted: int, launch, counts=open_counts, sleep=time.sleep,
+                   clock=time.monotonic) -> int:
+    """Launch until the app has `wanted` windows. Stops as soon as a launch adds
+    no window: single-window apps only focus their existing one. Returns how
+    many windows were added."""
+    wanted = min(wanted, MAX_WINDOWS)
+    have = start = counts().get(cls, 0)
+    while have < wanted:
+        if not launch():
+            break
+        deadline = clock() + WINDOW_WAIT
+        while counts().get(cls, 0) <= have and clock() < deadline:
+            sleep(0.5)
+        now = counts().get(cls, 0)
+        if now <= have:
+            break
+        have = now
+    return have - start
+
+
+def read_state() -> tuple[float, list]:
+    """(sessionStart in ms, reopen list) from the QSettings file the KWin script writes."""
+    try:
+        text = STATE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return 0.0, []
+    start = re.search(r"^sessionStart=(.*)$", text, re.M)
+    reopen = re.search(r"^reopen=(.*)$", text, re.M)
+    try:
+        start_ms = float(start.group(1)) if start else 0.0
+        # QSettings stores the JSON as a quoted, escaped string.
+        items = json.loads(json.loads(reopen.group(1))) if reopen else []
+    except (ValueError, TypeError):
+        return 0.0, []
+    return start_ms, items
+
+
+def kwin_started() -> float:
+    """Unix time the running KWin started (this session's start)."""
+    pid = subprocess.run(["pgrep", "-xo", "kwin_wayland"], capture_output=True, text=True).stdout.strip()
+    if not pid:
+        return time.time()
+    age = subprocess.run(["ps", "-o", "etimes=", "-p", pid], capture_output=True, text=True).stdout.strip()
+    return time.time() - float(age or 0)
+
+
+def desktop_files() -> list[Path]:
+    dirs = [os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))]
+    dirs += os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    seen, files = set(), []
+    for d in dirs:
+        for f in sorted(Path(d, "applications").rglob("*.desktop")):
+            if f.name not in seen:          # earlier dirs override later ones
+                seen.add(f.name)
+                files.append(f)
+    return files
+
+
+def entry(path: Path) -> dict:
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(path, encoding="utf-8")
+        return dict(cp["Desktop Entry"]) if cp.has_section("Desktop Entry") else {}
+    except (configparser.Error, UnicodeDecodeError):
+        return {}
+
+
+def resolve(app: str, cls: str, files: list[Path]) -> Path | None:
+    """The launcher for a window, most confident match first."""
+    wanted = {x.lower() for x in (app, cls) if x}
+    last = (app or cls).rsplit(".", 1)[-1].lower()
+    candidates = []
+    for f in files:
+        e = entry(f)
+        if not e or e.get("Type") != "Application" or e.get("Hidden") == "true" or "Exec" not in e:
+            continue
+        stem = f.name[:-len(".desktop")].lower()
+        if stem in wanted:
+            return f
+        if e.get("StartupWMClass", "").lower() in wanted:
+            candidates.append((1, f))
+        elif e.get("NoDisplay") != "true" and last and e.get("Name", "").lower() == last:
+            candidates.append((2, f))
+    return min(candidates)[1] if candidates else None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    if kwin_setting("Reopen", "true").lower() != "true":
+        log("reopening is switched off")
+        return 0
+    delay = float(kwin_setting("ReopenAfterSeconds", "20"))
+    skip = ALWAYS_SKIP + [s.strip() for s in kwin_setting("ReopenSkip", "").split(",") if s.strip()]
+
+    # Wait for this session's record (desktop-memory starts with KWin, so its
+    # sessionStart is after KWin's own start), then for the grace period.
+    session = kwin_started()
+    deadline = time.time() + 120
+    while True:
+        start_ms, _ = read_state()
+        if start_ms / 1000 >= session - 2 or args.dry_run:
+            break
+        if time.time() > deadline:
+            log("no fresh desktop-memory record this session; nothing to do")
+            return 0
+        time.sleep(1)
+    if not args.dry_run:
+        time.sleep(max(0.0, start_ms / 1000 + delay - time.time()))
+
+    _, items = read_state()
+    if not items:
+        log("every app came back by itself")
+        return 0
+    files = desktop_files()
+    for item in items:
+        app, cls = item.get("app", ""), item.get("cls", "")
+        if any(fnmatch.fnmatch(x, pat) for x in (app, cls) if x for pat in skip):
+            log(f"skip {app or cls} (skip list)")
+            continue
+        launcher = resolve(app, cls, files)
+        if launcher is None:
+            log(f"skip {app or cls}: no launcher found")
+            continue
+        if args.dry_run:
+            log(f"would reopen {app or cls} via {launcher}")
+            continue
+        # kioclient starts it in its own systemd scope, so it outlives this service.
+        def launch(launcher=launcher, name=app or cls) -> bool:
+            result = subprocess.run(["kioclient", "exec", str(launcher)], capture_output=True, text=True)
+            if result.returncode != 0:
+                log(f"failed to reopen {name}: {result.stderr.strip()}")
+            return result.returncode == 0
+        wanted = int(item.get("windows", 1))
+        added = reopen_windows(cls, wanted, launch)
+        log(f"reopened {app or cls} via {launcher.name}: {added} of {wanted} window(s)"
+            + (" (opens one window at a time)" if 0 < added < wanted else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

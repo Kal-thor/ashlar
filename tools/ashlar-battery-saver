@@ -1,0 +1,206 @@
+#!/usr/bin/env -S ${HOME}/.local/share/ashlar/venv/bin/python
+"""Battery saver: lighter visuals while the power profile is "Power Save".
+
+Watches power-profiles-daemon (the profile you pick in the battery applet, or
+that Plasma switches to on low battery). On power-saver it turns off what's
+ticked in kwinrc [BatterySaver] (on the Ashlar settings page):
+
+  Animations=true    all animations (KDE animation speed -> instant)
+  Blur=true          background blur (Better Blur / KDE blur)
+  DimInactive=true   dimming of unfocused windows
+  InactiveOpacity=true  inactive-window transparency (translucent windows make
+                     KWin blend everything behind them, so it costs GPU)
+  Corners=false      rounded corners and focus borders (off by default:
+                     the focus border is useful)
+
+On any other profile it puts back exactly what it changed. What it changed is
+kept in ~/.local/state/ashlar/battery-saver.json, so a crash or reboot in
+saver mode still gets undone later.
+
+    ashlar-battery-saver           watch the profile (the systemd service)
+    ashlar-battery-saver --follow PROFILE   act on a profile once (the watcher runs this)
+    ashlar-battery-saver --on      saver on now   (until the profile changes)
+    ashlar-battery-saver --off     saver off now
+    ashlar-battery-saver --status
+"""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+STATE = Path.home() / ".local/state/ashlar/battery-saver.json"
+GROUP = "BatterySaver"
+PROFILE_SERVICE = "net.hadess.PowerProfiles"
+PROFILE_PATH = "/net/hadess/PowerProfiles"
+# Waiting for profile changes is done by a tiny C program (tools/profile-watch,
+# built by ashlar-rebuild) that runs "this script --follow <profile>" per
+# change: ~0.5 MB idle instead of ~10 MB for a resident Python + jeepney loop.
+# The Python loop in watch() is only the fallback when it isn't built.
+WATCHER = Path.home() / ".local/lib/ashlar/ashlar-profile-watch"
+
+# setting -> KWin effects it switches off (only those actually running are touched)
+EFFECTS = {
+    "Blur": ["better_blur_dx", "blur", "contrast"],
+    "DimInactive": ["diminactive"],
+    "InactiveOpacity": ["ashlar_inactive_opacity"],
+    "Corners": ["kwin4_effect_shapecorners"],
+}
+DEFAULTS = {"Animations": True, "Blur": True, "DimInactive": True, "InactiveOpacity": True, "Corners": False, "Notify": True}
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def read(file: str, group: str, key: str) -> str | None:
+    """Raw value, or None if the key isn't set."""
+    marker = "__ashlar_unset__"
+    out = subprocess.run(["kreadconfig6", "--file", file, "--group", group, "--key", key, "--default", marker],
+                         capture_output=True, text=True).stdout.rstrip("\n")
+    return None if out == marker else out
+
+
+def write(file: str, group: str, key: str, value: str | None, notify: bool = False) -> None:
+    cmd = ["kwriteconfig6", "--file", file, "--group", group, "--key", key]
+    cmd += ["--delete"] if value is None else [value]
+    if notify:
+        cmd.append("--notify")
+    subprocess.run(cmd, check=False)
+
+
+def setting(key: str) -> bool:
+    value = read("kwinrc", GROUP, key)
+    return DEFAULTS[key] if value is None else value.lower() == "true"
+
+
+def kwin(method: str, *args: str) -> str:
+    return subprocess.run(["qdbus6", "org.kde.KWin", "/Effects", f"org.kde.kwin.Effects.{method}", *args],
+                          capture_output=True, text=True).stdout.strip()
+
+
+def notify(text: str) -> None:
+    if setting("Notify") and shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "Battery saver", "-i", "battery-profile-powersave",
+                        "-t", "4000", "Battery saver", text], check=False)
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        return {"active": False, "saved": []}
+
+
+def save_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, indent=1))
+
+
+def turn_on() -> None:
+    state = load_state()
+    if state["active"]:
+        return
+    saved, what = [], []
+    if setting("Animations"):
+        saved.append({"file": "kdeglobals", "group": "KDE", "key": "AnimationDurationFactor",
+                      "value": read("kdeglobals", "KDE", "AnimationDurationFactor"), "notify": True})
+        write("kdeglobals", "KDE", "AnimationDurationFactor", "0", notify=True)
+        what.append("animations")
+    for name, effects in EFFECTS.items():
+        if not setting(name):
+            continue
+        for effect in effects:
+            if kwin("isEffectLoaded", effect) != "true":
+                continue
+            key = f"{effect}Enabled"
+            saved.append({"file": "kwinrc", "group": "Plugins", "key": key,
+                          "value": read("kwinrc", "Plugins", key), "effect": effect})
+            write("kwinrc", "Plugins", key, "false")  # stays off through KWin reconfigures
+            kwin("unloadEffect", effect)
+            what.append({"Blur": "blur", "DimInactive": "dimming", "InactiveOpacity": "transparency",
+                         "Corners": "rounded corners"}[name])
+    save_state({"active": True, "saved": saved})
+    what = list(dict.fromkeys(what))
+    log("battery saver on: " + (", ".join(what) or "nothing to turn off") + " off")
+    notify("On: " + (", ".join(what) or "nothing") + " off to save power.")
+
+
+def turn_off() -> None:
+    state = load_state()
+    if not state["active"]:
+        return
+    for item in reversed(state["saved"]):
+        write(item["file"], item["group"], item["key"], item["value"], notify=item.get("notify", False))
+        if item.get("effect") and (item["value"] or "true").lower() != "false":
+            kwin("loadEffect", item["effect"])
+    save_state({"active": False, "saved": []})
+    log("battery saver off: everything put back")
+    notify("Off: effects and animations are back.")
+
+
+def follow(name: str) -> None:
+    (turn_on if name == "power-saver" else turn_off)()
+
+
+def watch() -> int:
+    """Fallback watcher (no C watcher built): resident Python on the system bus."""
+    from jeepney import DBusAddress, MatchRule, Properties
+    from jeepney.bus_messages import message_bus
+    from jeepney.io.blocking import open_dbus_connection
+
+    profiles = DBusAddress(PROFILE_PATH, bus_name=PROFILE_SERVICE, interface=PROFILE_SERVICE)
+    conn = open_dbus_connection(bus="SYSTEM")
+    rule = MatchRule(type="signal", interface="org.freedesktop.DBus.Properties", member="PropertiesChanged",
+                     path=PROFILE_PATH)
+    conn.send_and_get_reply(message_bus.AddMatch(rule))
+    with conn.filter(rule) as changes:
+        current = conn.send_and_get_reply(Properties(profiles).get("ActiveProfile")).body[0][1]
+        log(f"watching power profile, now: {current}")
+        follow(current)
+        while True:
+            msg = conn.recv_until_filtered(changes)
+            iface, changed, _ = msg.body
+            if iface == "net.hadess.PowerProfiles" and "ActiveProfile" in changed:
+                current = changed["ActiveProfile"][1]
+                log(f"power profile: {current}")
+                follow(current)
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if "--follow" in args:
+        # On service stop systemd SIGTERMs the whole cgroup, this run included.
+        # Finish the switch (a half-done one would lose what it saved); the
+        # unit's ExecStopPost=--off then puts everything back.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        i = args.index("--follow")
+        if i + 1 >= len(args):
+            print("--follow needs a profile name", file=sys.stderr)
+            return 2
+        follow(args[i + 1])
+    elif "--on" in args:
+        turn_on()
+    elif "--off" in args:
+        turn_off()
+    elif "--status" in args:
+        state = load_state()
+        print("on" if state["active"] else "off", json.dumps(state["saved"]) if state["active"] else "")
+    else:
+        if os.access(WATCHER, os.X_OK):
+            # Replace this process: only the small watcher stays resident.
+            os.execv(str(WATCHER), [str(WATCHER), str(Path(__file__).resolve()), "--follow"])
+        try:
+            return watch()
+        except KeyboardInterrupt:
+            return 0
+    return 0
+
+
+if __name__ == "__main__":
+    # systemctl stop / switching the auto mode off: put everything back first
+    # (Python fallback watcher; with the C watcher, ExecStopPost=--off does it).
+    signal.signal(signal.SIGTERM, lambda *_: (turn_off(), sys.exit(0)))
+    sys.exit(main())

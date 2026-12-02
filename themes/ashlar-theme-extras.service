@@ -1,0 +1,12 @@
+[Unit]
+Description=Theme extras (border, Konsole, Kate, wallpaper) for a changed Global Theme
+PartOf=graphical-session.target
+After=plasma-plasmashell.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ashlar-theme-extras sync
+TimeoutStartSec=60
+
+[Install]
+WantedBy=graphical-session.target

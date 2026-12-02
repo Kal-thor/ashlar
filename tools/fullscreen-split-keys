@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Keys for fullscreen/fill and the dwindle split controls.
+
+Binds stock Krohnkite "Rotate Part" (BTree: flip the focused window's parent split,
+Hyprland `togglesplit`) to Meta+J, which Hyprland and Omarchy use for togglesplit.
+Meta+F fill / Meta+Shift+F fullscreen (kwin/fullscreen-fill) and Meta+Ctrl+Shift+H/J/K/L
+(kwin/dwindle-splits) come from the scripts' own registerShortcut defaults.
+Idempotent; refuses to take a key another action owns. Prints the daemon's owner of
+every key the feature uses (action(key)).
+--check: only print ownership, change nothing.
+"""
+import ast
+import subprocess
+import sys
+
+META, SHIFT, CTRL = 0x10000000, 0x02000000, 0x04000000
+ROTATE_PART = ["kwin", "KrohnkiteRotatePart", "KWin", "Krohnkite: Rotate Part"]
+KEYS = [("Meta+F", META | ord("F"), "kwin/FillToggle"),
+        ("Meta+Shift+F", META | SHIFT | ord("F"), "kwin/FullscreenToggle"),
+        ("Meta+J", META | ord("J"), "kwin/KrohnkiteRotatePart"),
+        ("Meta+Ctrl+Shift+H", META | CTRL | SHIFT | ord("H"), "kwin/PreselectLeft"),
+        ("Meta+Ctrl+Shift+J", META | CTRL | SHIFT | ord("J"), "kwin/PreselectDown"),
+        ("Meta+Ctrl+Shift+K", META | CTRL | SHIFT | ord("K"), "kwin/PreselectUp"),
+        ("Meta+Ctrl+Shift+L", META | CTRL | SHIFT | ord("L"), "kwin/PreselectRight")]
+
+
+def call(method, *args):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path",
+                           "/kglobalaccel", "--method", f"org.kde.KGlobalAccel.{method}", *args],
+                          capture_output=True, text=True, timeout=10).stdout.strip()
+
+
+def keys_of(ident):
+    try:
+        return list(ast.literal_eval(call("shortcut", str(ident)).replace("@ai ", ""))[0])
+    except (ValueError, SyntaxError, IndexError):
+        return []
+
+
+def owner(code):
+    try:
+        got = ast.literal_eval(call("action", str(code)).replace("@as ", ""))[0]
+    except (ValueError, SyntaxError, IndexError):
+        return "?"
+    return f"{got[0]}/{got[1]}" if got else "free"
+
+
+if "--check" not in sys.argv:
+    meta_j = META | ord("J")
+    held = owner(meta_j)
+    if held not in ("free", "kwin/KrohnkiteRotatePart"):
+        print(f"Meta+J belongs to {held}; not taking it", file=sys.stderr)
+    elif keys_of(ROTATE_PART) != [meta_j]:
+        call("setForeignShortcut", str(ROTATE_PART), str([meta_j]))
+bad = 0
+for label, code, want in KEYS:
+    got = owner(code)
+    print(f"{label:20} -> {got}" + ("" if got == want else f"   (want {want})"))
+    bad += got != want
+sys.exit(1 if bad else 0)

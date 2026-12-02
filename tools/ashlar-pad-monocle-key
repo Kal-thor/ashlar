@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Meta+M for the scratchpad's Monocle wrapper.
+
+The pad can't intercept Krohnkite's own actions, so "Tiling: Monocle"
+(kwin/ScratchpadMonocle) takes Meta+M and hands it to Krohnkite's
+"Select Layout - Monocle" whenever the pad is closed. Both actions are cleared
+first, so the swap can never collide. Idempotent; refuses to take the key if
+something else owns it.
+--check: only print ownership, change nothing.
+"""
+import ast
+import subprocess
+import sys
+
+META = 0x10000000
+META_M = META | ord("M")
+KROHNKITE = ["kwin", "KrohnkiteMonocleLayout", "KWin", "Krohnkite: Select Layout - Monocle"]
+WRAPPER = ["kwin", "ScratchpadMonocle", "KWin", "Tiling: Monocle"]
+WANT = "kwin/ScratchpadMonocle"
+
+
+def call(method, *args):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel",
+                           "--object-path", "/kglobalaccel", "--method",
+                           f"org.kde.KGlobalAccel.{method}", *args],
+                          capture_output=True, text=True, timeout=10).stdout.strip()
+
+
+def keys_of(ident):
+    try:
+        return list(ast.literal_eval(call("shortcut", str(ident)).replace("@ai ", ""))[0])
+    except (ValueError, SyntaxError, IndexError):
+        return []
+
+
+def owner(code):
+    try:
+        got = ast.literal_eval(call("action", str(code)).replace("@as ", ""))[0]
+    except (ValueError, SyntaxError, IndexError):
+        return "?"
+    return f"{got[0]}/{got[1]}" if got else "free"
+
+
+if "--check" not in sys.argv:
+    held = owner(META_M)
+    if held not in ("free", "kwin/KrohnkiteMonocleLayout", WANT):
+        print(f"Meta+M belongs to {held}; not taking it", file=sys.stderr)
+        sys.exit(1)
+    if keys_of(WRAPPER) != [META_M]:
+        call("setForeignShortcut", str(KROHNKITE), str([]))
+        call("setForeignShortcut", str(WRAPPER), str([]))
+        call("setForeignShortcut", str(WRAPPER), str([META_M]))
+
+got = owner(META_M)
+print(f"{'Meta+M':20} -> {got}" + ("" if got == WANT else f"   (want {WANT})"))
+print(f"{'Krohnkite Monocle':20} -> {[hex(k) for k in keys_of(KROHNKITE)] or 'no key (the wrapper calls it)'}")
+sys.exit(0 if got == WANT else 1)

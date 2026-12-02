@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebuild Ashlar's compiled plugins when KWin or the rounded-corners package updates
+# What it rebuilds and why: source: tools/ashlar_rebuild.py
+
+[Path]
+PathChanged=/usr/lib/libkwin.so.6
+PathChanged=/usr/lib/qt6/plugins/kwin/effects/plugins/kwin4_effect_shapecorners.so
+Unit=ashlar-rebuild.service
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Name": "Float Memory",
+        "Description": "Apps you last had floating open floating again, at the same size and place; apps you last had tiled open tiled",
+        "Icon": "window-duplicate",
+        "Authors": [{ "Name": "Kal-thor" }],
+        "Id": "ashlar-float-memory",
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0",
+        "EnabledByDefault": true
+    },
+    "X-Plasma-API": "declarativescript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

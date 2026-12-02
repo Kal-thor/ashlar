@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Name": "Ashlar",
+        "Description": "Hyprland-style tiling, scratchpad and theming for Plasma",
+        "Icon": "preferences-system-windows-effect-tiling",
+        "Authors": [{ "Name": "Kal-thor" }],
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0"
+    },
+    "X-KDE-Keywords": "ashlar,hyprland,tiling,krohnkite,scratchpad,border,rounding,corners,gaps,focus,outline,gradient,theme",
+    "X-KDE-System-Settings-Parent-Category": "windowmanagement",
+    "X-KDE-Weight": 5
+}

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-launch-or-focus",
+        "Name": "Ashlar: Launch or Focus",
+        "Description": "One key per app: start it, jump to it, or cycle its windows",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

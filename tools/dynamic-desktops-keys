@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Hand Meta+1-9 and the window-move keys to the dynamic-desktops actions.
+
+KDE's own "Switch to Desktop N" / "Window to Desktop N" only work for desktops
+that already exist; the dynamic actions create them first. Non-Meta keys
+(Ctrl+F1...) stay where they are. Run once after installing the script.
+"""
+import ast
+import subprocess
+
+META, SHIFT, CTRL = 0x10000000, 0x02000000, 0x04000000
+SHIFTED = "!@#$%^&*("  # Meta+Shift+N can reach KWin as Meta+<symbol> (US layout)
+
+
+def call(method, *args):
+    out = subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path",
+                          "/kglobalaccel", "--method", f"org.kde.KGlobalAccel.{method}", *args],
+                         capture_output=True, text=True).stdout.strip()
+    return out
+
+
+def keys_of(action, title):
+    out = call("shortcut", str(["kwin", action, "KWin", title]))
+    try:
+        return list(ast.literal_eval(out.replace("@ai ", ""))[0])
+    except (ValueError, SyntaxError, IndexError):
+        return []
+
+
+def set_keys(action, title, keys):
+    call("setForeignShortcut", str(["kwin", action, "KWin", title]), "@ai []" if not keys else str(keys))
+
+
+for n in range(1, 10):
+    digit = ord(str(n))
+    meta_n = META | digit
+    follow = [META | SHIFT | digit, META | ord(SHIFTED[n - 1])]
+    move = [META | CTRL | SHIFT | digit]
+    # take Meta+N off KDE's switch action, keep its other keys
+    kde_switch = f"Switch to Desktop {n}"
+    set_keys(kde_switch, kde_switch, [k for k in keys_of(kde_switch, kde_switch) if k != meta_n])
+    # the scratchpad's follow action and KDE's move action give up those keys
+    set_keys(f"WindowToDesktopFollow{n}", f"Window to Desktop {n} and Follow",
+             [k for k in keys_of(f"WindowToDesktopFollow{n}", f"Window to Desktop {n} and Follow") if k not in follow])
+    kde_move = f"Window to Desktop {n}"
+    set_keys(kde_move, kde_move, [k for k in keys_of(kde_move, kde_move) if k not in move])
+    set_keys(f"DynamicDesktop{n}", f"Desktops: Switch to Desktop {n}", [meta_n])
+    set_keys(f"DynamicMoveFollow{n}", f"Desktops: Move Window to Desktop {n} and Follow", follow)
+    set_keys(f"DynamicMove{n}", f"Desktops: Move Window to Desktop {n}", move)
+
+for label, code in [("Meta+1", META | 0x31), ("Meta+9", META | 0x39), ("Meta+Shift+3", META | SHIFT | 0x33),
+                    ("Meta+#", META | ord("#")), ("Meta+Ctrl+Shift+7", META | CTRL | SHIFT | 0x37)]:
+    print(f"{label:18} -> {call('action', str(code))}")

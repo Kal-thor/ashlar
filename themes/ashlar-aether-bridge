@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""ashlar-aether-bridge — turn the theme Aether just applied into a KDE Global Theme.
+
+Aether has no KDE support: outside Omarchy it only writes files to ~/.config/aether/theme/.
+Aether runs ~/.config/aether/custom/kde-ashlar/post-apply.sh after every Apply; that calls this.
+
+  ashlar-aether-bridge            build + install + apply from the current Aether theme
+  ashlar-aether-bridge --dry-run  print what it would do
+  ashlar-aether-bridge --force    rebuild even if nothing changed since the last run
+
+The theme is made by ktheme (lint-gated, same pipeline as the wallpaper themes), so the panel,
+window colours, focus border, Konsole, btop and Kate all follow. It is installed as
+io.github.kal_thor.ashlar.aether.<id>: listed in System Settings > Global Theme, but filed in the Theme Manager's Aether folder,
+with its picker toggle off until you turn it on.
+Re-applying the same wallpaper in Aether replaces that theme instead of adding a new one.
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+AETHER = Path.home() / ".config/aether/theme"
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "ashlar"
+LOG = STATE / "aether-bridge.log"
+LAST = STATE / "aether-bridge.json"
+KTHEME = [sys.executable, str(Path.home() / ".local/bin/ktheme")]
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".mp4", ".webm", ".mkv", ".mov"}
+# Aether's built-in palette before any extraction (Catppuccin Mocha). If Aether hands us this,
+# its accent says nothing about the wallpaper, so let ktheme pick one from the picture.
+AETHER_DEFAULT = ("#89b4fa", "#1e1e2e")
+NOISE = {"wallpaper", "wallpapers", "background", "backgrounds", "hd", "4k", "8k", "uhd", "desktop", "wp"}
+
+
+def log(msg):
+    STATE.mkdir(parents=True, exist_ok=True)
+    line = time.strftime("%H:%M:%S ") + msg
+    print(line, flush=True)
+    with LOG.open("a") as f:
+        f.write(line + "\n")
+
+
+def notify(msg, urgent=False):
+    subprocess.run(["notify-send", "-a", "Aether → KDE", "-i", "preferences-desktop-theme-global",
+                    *(["-u", "critical"] if urgent else []), "Aether → KDE", msg], capture_output=True)
+
+
+def palette():
+    """Aether's resolved palette: the kde-ashlar template output if present, else colors.toml."""
+    env = AETHER / "kde-ashlar-palette.env"
+    if env.exists():
+        kv = dict(l.split("=", 1) for l in env.read_text().split() if "=" in l)
+        return kv.get("accent", "").lower(), kv.get("mode", "dark"), kv.get("background", "").lower()
+    c = tomllib.loads((AETHER / "colors.toml").read_text())
+    acc = (c.get("accent") or c.get("blue") or "").lower()
+    return acc, c.get("mode", "dark"), (c.get("background") or "").lower()
+
+
+def wallpaper():
+    files = [p for p in (AETHER / "backgrounds").glob("*") if p.suffix.lower() in IMG_EXT]
+    return max(files, key=lambda p: p.stat().st_mtime) if files else None
+
+
+def nice_name(stem):
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", stem) if w]
+    keep = [w for w in words if w.lower() not in NOISE and not re.fullmatch(r"(wp)?\d+|[0-9a-f]{6,}", w.lower())
+            and not re.fullmatch(r"\d+x\d+", w.lower())]
+    keep = keep[:4] or ["Wallpaper"]
+    return " ".join(w.capitalize() if w.islower() else w for w in keep)
+
+
+def run_ktheme(*args):
+    r = subprocess.run([*KTHEME, *args], capture_output=True, text=True, timeout=600)
+    out = (r.stdout + r.stderr).strip()
+    for l in out.splitlines():
+        if re.search(r"score|PASS|FAIL|MODE|INSTALLED|APPLIED|ERROR|written|accent", l):
+            log("  " + l.strip())
+    return r.returncode, out
+
+
+def main(argv):
+    dry, force = "--dry-run" in argv, "--force" in argv
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
+    STATE.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE / "aether-bridge.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)          # Aether can fire Apply twice in a row; queue, don't race
+    time.sleep(0 if dry else 1.0)              # let Aether finish writing the theme dir
+
+    wp = wallpaper()
+    if not wp:
+        log("no wallpaper in ~/.config/aether/theme/backgrounds; nothing to do")
+        notify("Aether theme has no wallpaper, so no KDE theme was made.", True)
+        return 1
+    accent, mode, bg = palette()
+    mode = "light" if mode == "light" else "dark"
+    name = nice_name(wp.stem)
+    tid = "aether-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40].strip("-")
+    use_accent = "auto" if (accent, bg) == AETHER_DEFAULT or not re.fullmatch(r"#[0-9a-f]{6}", accent) else accent
+    key = {"wallpaper": str(wp), "mtime": wp.stat().st_mtime, "accent": use_accent, "mode": mode, "id": tid}
+    log(f"aether: wallpaper={wp.name} accent={accent} mode={mode} -> id={tid} name='{name}' accent={use_accent}")
+    if dry:
+        return 0
+
+    pkg = "io.github.kal_thor.ashlar.aether." + tid
+    current = subprocess.run(["kreadconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "LookAndFeelPackage"],
+                             capture_output=True, text=True).stdout.strip()
+    if not force and LAST.exists() and json.loads(LAST.read_text()) == key and current == pkg:
+        log("unchanged and already applied; skipping")
+        return 0
+
+    notify(f"Building KDE theme “Aether {name}”…")
+    # Aether empties backgrounds/ on its next Apply: keep our own copy so rebuilds/duplicates still work.
+    keep = Path.home() / ".local/share/ashlar/aether-wallpapers" / wp.name
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    if not keep.exists() or keep.stat().st_size != wp.stat().st_size:
+        import shutil
+        shutil.copy2(wp, keep)
+    base = ["new", "--wallpaper", str(keep), "--name", f"Aether {name}", "--id", tid, "--mode", mode,
+            "--source", "aether", "--replace", "--description", f"From Aether ({wp.name}, accent {use_accent})"]
+    # (ktheme records --wallpaper in the entry; the theme manager matches Aether blueprints by this file name)
+    tries = [(use_accent, "normal", "normal"), (use_accent, "soft", "bold")]
+    if use_accent != "auto":
+        tries.append(("auto", "normal", "normal"))   # Aether's accent unreadable on this background
+    for acc, tint, vivid in tries:
+        log(f"ktheme new accent={acc} tint={tint} vivid={vivid}")
+        rc, out = run_ktheme(*base, "--accent", acc, "--tint", tint, "--vivid", vivid)
+        if rc == 0:
+            break
+    else:
+        log("every attempt failed lint")
+        notify("Could not make a readable KDE theme from this Aether theme (lint failed). "
+               f"Log: {LOG}", True)
+        return 1
+    if acc != use_accent:
+        log(f"note: used accent {acc} instead of {use_accent}")
+
+    rc, out = run_ktheme("install", tid)
+    if rc:
+        notify(f"Install failed. Log: {LOG}", True)
+        return 1
+    rc, out = run_ktheme("apply", tid)
+    if rc:
+        rc, out = run_ktheme("apply", tid)   # Plasma sometimes ignores the first switch
+    if rc:
+        notify(f"Theme built but did not apply. Pick “Aether {name}” in System Settings. Log: {LOG}", True)
+        return 1
+    LAST.write_text(json.dumps(key))
+    notify(f"Applied “Aether {name}” to Plasma, panel and Ashlar."
+           + ("" if acc == use_accent else f" (Aether's accent was unreadable; used {acc}.)"))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as e:  # never die silently: Aether runs us detached
+        log(f"crash: {e!r}")
+        notify(f"ashlar-aether-bridge crashed: {e}. Log: {LOG}", True)
+        raise

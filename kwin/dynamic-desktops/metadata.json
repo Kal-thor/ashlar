@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-dynamic-desktops",
+        "Name": "Ashlar: Dynamic Desktops",
+        "Description": "Desktops are made when you go to them; one spare empty desktop at the end",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

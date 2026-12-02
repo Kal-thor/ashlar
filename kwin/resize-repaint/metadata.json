@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{"Name": "Kal-thor"}],
+        "Category": "Appearance",
+        "Description": "Repaints the screen after scripted window resizes so animated shrinks leave no stale strips",
+        "EnabledByDefault": false,
+        "Icon": "preferences-system-windows-effect-geometry",
+        "Id": "ashlar_resize_repaint",
+        "License": "GPL-3.0-or-later",
+        "Name": "Resize Repaint Fix"
+    },
+    "X-KDE-Ordering": 90,
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

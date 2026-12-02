@@ -1,0 +1,4 @@
+{
+    "KPlugin": {"Id": "ashlar-float-tools", "Name": "Ashlar: Float Tools", "Description": "Centre the focused floating window and cycle it through size presets", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": true},
+    "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-app-rules",
+        "Name": "Ashlar: App Rules & Setups",
+        "Description": "Per-app desktop/size rules and saved setups (Meta+O)",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

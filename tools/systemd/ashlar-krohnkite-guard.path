@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ashlar-krohnkite-guard whenever Krohnkite is updated or reinstalled
+
+[Path]
+PathChanged=%h/.local/share/kwin/scripts/krohnkite/contents/code/script.js
+PathChanged=%h/.local/share/kwin/scripts/krohnkite/metadata.json
+Unit=ashlar-krohnkite-guard.service
+
+[Install]
+WantedBy=default.target

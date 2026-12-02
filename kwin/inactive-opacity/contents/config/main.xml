@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Scripted effects only see keys declared here: without this file effect.readConfig()
+     always returns the default. kwinrc [Effect-ashlar_inactive_opacity] -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+    <kcfgfile name=""/>
+    <group name="">
+        <entry name="Opacity" type="Int">
+            <default>90</default>
+        </entry>
+        <entry name="FadeDuration" type="Int">
+            <default>150</default>
+        </entry>
+        <entry name="KeepAboveOpaque" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="ExcludeClasses" type="String">
+            <default>mpv,vlc,org.kde.haruna,celluloid,io.github.celluloid_player.celluloid,smplayer,totem,org.gnome.totem</default>
+        </entry>
+        <entry name="Mode" type="String">
+            <default>alongside</default>
+        </entry>
+    </group>
+</kcfg>

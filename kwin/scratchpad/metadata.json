@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [{ "Name": "Kal-thor" }],
+        "Category": "Window Management",
+        "Description": "Omarchy-style scratchpad with its own tiling. Meta+S opens it, Meta+Alt+S sends a window to it. Keys are under Keyboard > Shortcuts > KWin.",
+        "EnabledByDefault": false,
+        "Icon": "window-duplicate",
+        "Id": "ashlar-scratchpad",
+        "License": "GPL-3.0-or-later",
+        "Name": "Scratchpad",
+        "Version": "1.1"
+    },
+    "X-KDE-ConfigModule": "kwin/effects/configs/kcm_kwin4_genericscripted",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

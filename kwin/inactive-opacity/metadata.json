@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{"Name": "Kal-thor"}],
+        "Category": "Appearance",
+        "Description": "Makes unfocused windows slightly see-through (like Hyprland's inactive_opacity); scratchpads, picture-in-picture, fullscreen and listed apps stay opaque",
+        "EnabledByDefault": false,
+        "Icon": "preferences-system-windows-effect-translucency",
+        "Id": "ashlar_inactive_opacity",
+        "License": "GPL-3.0-or-later",
+        "Name": "Inactive Transparency"
+    },
+    "X-KDE-Ordering": 50,
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

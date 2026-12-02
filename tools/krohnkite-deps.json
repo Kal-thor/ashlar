@@ -1,0 +1,192 @@
+{
+ "_about": "Everything the Ashlar setup relies on in Krohnkite. ashlar-krohnkite-guard checks these after every Krohnkite update. Add an entry when we start depending on something new.",
+ "configKeys": {
+  "_why": "Settings we write. Each must still be defined in config/main.xml and read by script.js, or it silently stops working (floatingClass/floatingTitle did, on 2026-11-02).",
+  "keys": [
+   "floatConfig",
+   "floatSkipPagerWindows",
+   "floatUtility",
+   "notificationDuration",
+   "noTileBorder",
+   "srfDefineCfg",
+   "gapsOverrideConfig",
+   "screenDefaultLayout",
+   "layoutPerDesktop",
+   "screenGapTop",
+   "screenGapBottom",
+   "screenGapLeft",
+   "screenGapRight",
+   "screenGapBetween",
+   "soleWindowWidth",
+   "soleWindowHeight",
+   "soleWindowNoGaps",
+   "soleWindowNoBorders",
+   "monocleMaximize",
+   "tileLayoutOrder",
+   "monocleLayoutOrder",
+   "threeColumnLayoutOrder",
+   "spiralLayoutOrder",
+   "quarterLayoutOrder",
+   "stackedLayoutOrder",
+   "columnsLayoutOrder",
+   "spreadLayoutOrder",
+   "floatingLayoutOrder",
+   "stairLayoutOrder",
+   "binaryTreeLayoutOrder",
+   "cascadeLayoutOrder",
+   "tileLayoutEnabled",
+   "monocleLayoutEnabled",
+   "threeColumnLayoutEnabled",
+   "spiralLayoutEnabled",
+   "quarterLayoutEnabled",
+   "stackedLayoutEnabled",
+   "columnsLayoutEnabled",
+   "spreadLayoutEnabled",
+   "floatingLayoutEnabled",
+   "stairLayoutEnabled",
+   "binaryTreeLayoutEnabled",
+   "cascadeLayoutEnabled"
+  ]
+ },
+ "shortcuts": {
+  "_why": "Krohnkite actions we invoke by name: scratchpad routed keys (incl. Monocle, Meta+M) and Toggle Float; kwin/dwindle-splits (RotatePart, Shift*); Meta+J is bound straight to RotatePart.",
+  "file": "contents/ui/shortcuts.qml",
+  "names": [
+   "KrohnkiteToggleFloat",
+   "KrohnkiteFocusLeft",
+   "KrohnkiteFocusRight",
+   "KrohnkiteFocusUp",
+   "KrohnkiteFocusDown",
+   "KrohnkiteShiftLeft",
+   "KrohnkiteShiftRight",
+   "KrohnkiteShiftUp",
+   "KrohnkiteShiftDown",
+   "KrohnkitegrowWidth",
+   "KrohnkiteShrinkWidth",
+   "KrohnkiteGrowHeight",
+   "KrohnkiteShrinkHeight",
+   "KrohnkiteRotatePart",
+   "KrohnkiteMonocleLayout"
+  ]
+ },
+ "codeChecks": {
+  "_why": "Behaviour the scratchpad is built on. Each pattern must still match script.js.",
+  "file": "contents/code/script.js",
+  "checks": [
+   {
+    "what": "default layouts use the first matching output/desktop-name/activity rule",
+    "pattern": "CONFIG\\.screenDefaultLayout\\.some\\([\\s\\S]*?desktopName === cfgVDesktop"
+   },
+   {
+    "what": "default layout names are resolved against enabled layouts, with optional Layout suffix",
+    "pattern": "layouts\\.indexOf\\(cfgLayout\\.toLowerCase\\(\\) \\+ \"layout\"\\)"
+   },
+   {
+    "what": "per-desktop layout storage keys use desktop IDs",
+    "pattern": "KWINCONFIG\\.layoutPerDesktop\\)\\s*path \\+= \"#\" \\+ vDesktop\\.id"
+   },
+   {
+    "what": "skip-pager windows float (scratchpad lifts windows out of the tiling this way)",
+    "pattern": "CONFIG\\.floatSkipPager\\s*&&\\s*this\\.window\\.skipPager"
+   },
+   {
+    "what": "skip-pager changes are re-decided live",
+    "pattern": "client\\.skipPagerChanged"
+   },
+   {
+    "what": "config changes reload Krohnkite live (no logout for settings)",
+    "pattern": "reloadIfChanged\\s*\\("
+   },
+   {
+    "what": "tiled windows lose their title bar (scratchpad reads noBorder)",
+    "pattern": "CONFIG\\.noTileBorder"
+   },
+   {
+    "what": "a floating commit resets the window layer (scratchpad re-asserts keepAbove)",
+    "pattern": "this\\.window\\.keepAbove\\s*=\\s*false"
+   },
+   {
+    "what": "per-app Tile rules use f=false to override normal floating",
+    "pattern": "case \"f\":\\s*entry\\.shouldFloat = rawVal === \"true\""
+   },
+   {
+    "what": "[bracketed] titles match as substrings in float rules",
+    "pattern": "filterWord\\.startsWith\\(\"\\[\"\\)"
+   },
+   {
+    "what": "layouts switch on/off with <name>LayoutEnabled (settings page Tiler section)",
+    "pattern": "unCapitalize\\(layoutClass\\.id\\)\\}Enabled"
+   },
+   {
+    "what": "resize at the right/bottom edge flips to west/north AND negates the step (resize-both compensates; if this is fixed upstream, remove the compensation in kwin/resize-both)",
+    "pattern": "dir = \"west\";\\s*step \\*= -1;"
+   },
+   {
+    "what": "layout order is 1-12, lowest first (settings page Tiler section)",
+    "pattern": "readConfig\\(orderConfigKey, idx \\+ 1\\),\\s*1,\\s*12"
+   },
+   {
+    "what": "fullscreen/fill (kwin/fullscreen-fill) and the scratchpad's maximize restore: a fullscreen or maximized window is NativeFullscreen/NativeMaximized, not tileable, so its dwindle leaf waits and the exact tile comes back",
+    "pattern": "if \\(this\\.window\\.fullScreen\\)\\s*return WindowState\\.NativeFullscreen;\\s*if \\(this\\.window\\.maximized\\)\\s*return WindowState\\.NativeMaximized;"
+   },
+   {
+    "what": "fullscreen (kwin/fullscreen-fill): a fullscreen window is committed to the normal layer (keepBelow cleared, so it covers the panel)",
+    "pattern": "case WindowState\\.NativeFullscreen:\\s*this\\.window\\.commit\\(ctx, undefined, undefined, 1\\);"
+   },
+   {
+    "what": "fullscreen/fill: BTree only drops leaves of windows that are gone, so a temporarily untiled window keeps its slot",
+    "pattern": "if \\(ctx\\.getWindowById\\(windowId\\) === null\\)\\s*this\\.tree\\.remove\\(windowId\\);"
+   },
+   {
+    "what": "togglesplit (Meta+J) and preselect (kwin/dwindle-splits): BTree RotatePart flips the focused window's parent split",
+    "pattern": "case KrohnkiteAction\\.RotatePart:\\s*return this\\.tree\\.toggleSplit\\(window\\.id\\);"
+   },
+   {
+    "what": "preselect (kwin/dwindle-splits): moving toward a lone sibling across the parent split swaps the two sides",
+    "pattern": "return this\\.tree\\.swapSides\\(window\\.id\\);"
+   },
+   {
+    "what": "preselect (kwin/dwindle-splits): a new window splits the anchor along its longer side and goes second unless newWindowPosition is first",
+    "pattern": "anchorRect\\.width >= anchorRect\\.height \\? \\\"h\\\" : \\\"v\\\""
+   },
+   {
+    "what": "float-memory: addWindow arranges (commits) before it binds the window's events, so float-memory can clear its skip-pager marker unseen",
+    "pattern": "this\\.control\\.onWindowAdded\\(this, window, \\\"windowAdded\\\"\\);[\\s\\S]{0,200}?this\\._bindWindowEvents\\(window, client\\)"
+   },
+   {
+    "what": "float-memory: commit sets the layer before the geometry",
+    "pattern": "if \\(windowLayer !== undefined\\) \\{[\\s\\S]{0,600}?if \\(geometry !== undefined\\) \\{"
+   },
+   {
+    "what": "float-memory: the float layer (1) clears keepBelow, which float-memory uses as its marker",
+    "pattern": "windowLayer === 1\\) \\{\\s*this\\.window\\.keepAbove = false;\\s*this\\.window\\.keepBelow = false;"
+   },
+   {
+    "what": "float-memory: a new window's float commit happens once (shouldCommitFloat from shouldFloat at construction)",
+    "pattern": "this\\.shouldCommitFloat = this\\.shouldFloat;"
+   }
+  ]
+ },
+ "fingerprints": {
+  "_why": "Code the scratchpad mirrors by hand. If one changes, the mirror may need updating: review the diff, then re-record with --accept.",
+  "file": "contents/code/script.js",
+  "functions": [
+   {
+    "what": "float decision (mirrored by krohnkiteFloats() in the scratchpad)",
+    "start": "shouldFloat() {"
+   },
+   {
+    "what": "float rule parsing (mirrored by floatRules() in the scratchpad)",
+    "start": "function parseFloatConfig("
+   },
+   {
+    "what": "rule word matching (mirrored by matchesWord() in the scratchpad)",
+    "start": "static isContain("
+   },
+   {
+    "what": "live skip-pager re-decision",
+    "start": "onWindowSkipPagerChanged(ctx"
+   }
+  ]
+ }
+}

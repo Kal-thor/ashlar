@@ -1,0 +1,4 @@
+{
+ "KPlugin": {"Id": "ashlar-smart-gaps", "Name": "Smart gaps shortcut", "Description": "Toggle stock sole-window smart gaps", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": false},
+ "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

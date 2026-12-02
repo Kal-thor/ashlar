@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Check that Krohnkite still provides everything the Ashlar setup uses.
+
+Run after a Krohnkite update (a systemd path unit does this automatically), or
+point it at a freshly built package before installing it:
+
+    ashlar-krohnkite-guard                 # check the installed Krohnkite, print a report
+    ashlar-krohnkite-guard --notify        # same, plus a desktop notification if it changed
+    ashlar-krohnkite-guard --pkg DIR       # check a candidate package (e.g. a source build)
+    ashlar-krohnkite-guard --accept [--pkg DIR]
+                                    # after reviewing changed mirrored code, record
+                                    # that package's functions as the new known-good
+    ashlar-krohnkite-guard --read-only     # report only; don't record the version seen
+
+What it depends on is listed in krohnkite-deps.json next to this script.
+Exit status: 0 all good, 1 something we rely on is gone, 2 mirrored code changed
+(review needed, nothing missing).
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+INSTALLED = HOME / ".local/share/kwin/scripts/krohnkite"
+STATE = HOME / ".local/state/ashlar/krohnkite-guard.json"
+KWINRC = HOME / ".config/kwinrc"
+DEPS = Path(os.path.realpath(__file__)).parent / "krohnkite-deps.json"
+
+
+def read(pkg: Path, rel: str) -> str:
+    try:
+        return (pkg / rel).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
+def package_version(pkg: Path) -> str:
+    try:
+        meta = json.loads(read(pkg, "metadata.json"))["KPlugin"]
+        rev = re.search(r"\(([0-9a-f]{7,})\)", meta.get("Description", ""))
+        return meta.get("Version", "?") + (f" ({rev.group(1)})" if rev else "")
+    except (ValueError, KeyError):
+        return "?"
+
+
+def function_body(source: str, start: str) -> str | None:
+    """Text from `start` to its matching closing brace, whitespace-normalised."""
+    i = source.find(start)
+    if i == -1:
+        return None
+    j = source.find("{", i)
+    depth = 0
+    for k in range(j, len(source)):
+        if source[k] == "{":
+            depth += 1
+        elif source[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return " ".join(source[i:k + 1].split())
+    return None
+
+
+def fingerprint(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()[:16]
+
+
+def our_krohnkite_keys() -> list[str]:
+    """Keys currently set in kwinrc [Script-krohnkite]."""
+    keys, inside = [], False
+    try:
+        for line in KWINRC.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("["):
+                inside = line.strip() == "[Script-krohnkite]"
+            elif inside and "=" in line:
+                keys.append(line.split("=", 1)[0].split("[", 1)[0].strip())
+    except FileNotFoundError:
+        pass
+    return keys
+
+
+def load_state() -> dict:
+    try:
+        return json.loads(STATE.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(state, indent=2) + "\n")
+
+
+def check(pkg: Path, deps: dict, state: dict) -> tuple[list, list, list, dict]:
+    """Returns (ok, missing, review, current fingerprints)."""
+    ok, missing, review = [], [], []
+    script = read(pkg, deps["codeChecks"]["file"])
+    main_xml = read(pkg, "contents/config/main.xml")
+    if not script or not main_xml:
+        missing.append(f"package incomplete at {pkg} (no script.js or main.xml)")
+        return ok, missing, review, {}
+
+    defined = set(re.findall(r'<entry name="([A-Za-z0-9_]+)"', main_xml))
+    for key in deps["configKeys"]["keys"]:
+        if key not in defined:
+            missing.append(f"setting '{key}' is no longer defined")
+        elif f'"{key}"' not in script:
+            missing.append(f"setting '{key}' is defined but no longer read")
+        else:
+            ok.append(f"setting {key}")
+
+    for key in our_krohnkite_keys():
+        if key not in defined:
+            missing.append(f"kwinrc sets '{key}', which this version doesn't read")
+
+    shortcuts = read(pkg, deps["shortcuts"]["file"])
+    for name in deps["shortcuts"]["names"]:
+        if re.search(rf'["\']{re.escape(name)}["\']|\b{re.escape(name)}\b', shortcuts):
+            ok.append(f"shortcut {name}")
+        else:
+            missing.append(f"shortcut '{name}' is gone (scratchpad routes keys to it)")
+
+    for c in deps["codeChecks"]["checks"]:
+        if re.search(c["pattern"], script):
+            ok.append(c["what"])
+        else:
+            missing.append(f"behaviour changed: {c['what']}")
+
+    known = state.get("fingerprints", {})
+    current = {}
+    for f in deps["fingerprints"]["functions"]:
+        body = function_body(script, f["start"])
+        if body is None:
+            missing.append(f"code not found: {f['what']}")
+            continue
+        current[f["start"]] = fingerprint(body)
+        if f["start"] not in known:
+            ok.append(f"{f['what']} (recorded as baseline)")
+        elif known[f["start"]] != current[f["start"]]:
+            review.append(f"changed: {f['what']}")
+        else:
+            ok.append(f["what"])
+    return ok, missing, review, current
+
+
+def notify(title: str, body: str, critical: bool) -> None:
+    subprocess.run(["notify-send", "--app-name=Ashlar",
+                    "--icon=" + ("dialog-warning" if critical else "preferences-system-windows-effect-tiling"),
+                    "--urgency=" + ("critical" if critical else "normal"), title, body],
+                   check=False)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--pkg", type=Path, default=INSTALLED, help="package directory to check")
+    ap.add_argument("--notify", action="store_true", help="desktop notification when the version changed")
+    ap.add_argument("--always", action="store_true", help="with --notify: notify even if unchanged")
+    ap.add_argument("--accept", action="store_true", help="record this package's mirrored code as known-good")
+    ap.add_argument("--quiet", action="store_true", help="only print problems")
+    ap.add_argument("--read-only", action="store_true",
+                    help="don't record anything (ashlar-doctor uses this, so a later --notify still fires)")
+    args = ap.parse_args()
+
+    deps = json.loads(DEPS.read_text())
+    state = load_state()
+    pkg = args.pkg.expanduser()
+    version = package_version(pkg)
+    is_installed = pkg.resolve() == INSTALLED.resolve()
+
+    ok, missing, review, current = check(pkg, deps, state)
+
+    # First ever run: the installed package is what the scratchpad was written
+    # against, so its code becomes the baseline.
+    if args.accept or (is_installed and not state.get("fingerprints")):
+        state["fingerprints"] = {**state.get("fingerprints", {}), **current}
+        review = []
+
+    print(f"Krohnkite {version} at {pkg}")
+    if not args.quiet:
+        for line in ok:
+            print(f"  ✓ {line}")
+    for line in review:
+        print(f"  ! {line} — review, then: ashlar-krohnkite-guard --accept" + ("" if is_installed else f" --pkg '{pkg}'"))
+    for line in missing:
+        print(f"  ✗ {line}")
+    print(f"{len(ok)} ok, {len(review)} to review, {len(missing)} missing")
+
+    if is_installed:
+        changed = state.get("lastSeen") != version
+        if args.notify and (changed or args.always):
+            if missing:
+                notify(f"Krohnkite {version}: {len(missing)} problem(s)",
+                       "\n".join(missing[:4]) + ("\n…" if len(missing) > 4 else "")
+                       + "\nRun ashlar-krohnkite-guard for the full report.", True)
+            elif review:
+                notify(f"Krohnkite {version}: code to review",
+                       "\n".join(review) + "\nThe scratchpad mirrors this code. Run ashlar-krohnkite-guard.", False)
+            else:
+                notify(f"Krohnkite {version}", f"Updated. All {len(ok)} checks passed.", False)
+        state["lastSeen"] = version
+    if (is_installed or args.accept) and not args.read_only:
+        save_state(state)
+
+    return 1 if missing else 2 if review else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

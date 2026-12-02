@@ -1,0 +1,4 @@
+{
+    "KPlugin": {"Id": "ashlar-zen", "Name": "Ashlar: Zen Mode", "Description": "Meta+Z hides gaps and the focus border (session or per desktop)", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": true},
+    "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

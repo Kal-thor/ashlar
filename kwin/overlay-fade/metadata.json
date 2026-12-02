@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{"Name": "Kal-thor"}],
+        "Category": "Appearance",
+        "Description": "Fades Ashlar's full-screen overlay menus (theme picker, power menu, cheat sheet, setup picker) in and out instead of letting the window open/close animation zoom their dimmed backdrop",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows-effect-fade",
+        "Id": "ashlar_overlay_fade",
+        "License": "GPL-3.0-or-later",
+        "Name": "Overlay Fade"
+    },
+    "X-KDE-Ordering": 50,
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

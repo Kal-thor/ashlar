@@ -1,0 +1,12 @@
+[Unit]
+Description=Reopen apps that were open before logout but didn't come back by themselves
+# What it does and why: source: tools/ashlar-reopen
+After=plasma-kwin_wayland.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ashlar-reopen
+
+[Install]
+WantedBy=graphical-session.target

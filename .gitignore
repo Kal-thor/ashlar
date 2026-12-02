@@ -1,0 +1,14 @@
+# Build output
+build/
+build-*/
+__pycache__/
+*.pyc
+node_modules/
+
+# Upstream clones we build from (Krohnkite); not part of this repo
+/upstream/
+
+# Local only (not published): working notes about the developer's own machine,
+# test evidence/screenshots, personal theme data, one-off rename tools
+private/
+docs/HANDOFF.md

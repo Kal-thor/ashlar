@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Give Meta+R to the resize mode (float-tools ResizeMode).
+
+Spectacle's "Start/Stop Region Recording" ships with two keys, Meta+Shift+R and
+Meta+R. Only Meta+R is taken off it; Meta+Shift+R keeps recording a region.
+Idempotent. Prints the daemon's owner of every key the feature uses (action(key)),
+so a successful setForeignShortcut is checked against the running daemon.
+--check: only print ownership, change nothing.
+"""
+import ast
+import subprocess
+import sys
+
+META, SHIFT, CTRL, ALT = 0x10000000, 0x02000000, 0x04000000, 0x08000000
+KEY_R = 0x52
+SPECTACLE = ["org.kde.spectacle.desktop", "RecordRegion", "Spectacle", "Start/Stop Region Recording"]
+RESIZE = ["kwin", "ResizeMode", "KWin", "Tiling: Resize Mode (arrows/HJKL, Shift bigger, Alt move, Esc done)"]
+ARROWS = {"Left": 0x01000012, "Up": 0x01000013, "Right": 0x01000014, "Down": 0x01000015}
+
+
+def call(method, *args):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kde.kglobalaccel", "--object-path",
+                           "/kglobalaccel", "--method", f"org.kde.KGlobalAccel.{method}", *args],
+                          capture_output=True, text=True, timeout=10).stdout.strip()
+
+
+def keys_of(ident):
+    try:
+        return list(ast.literal_eval(call("shortcut", str(ident)).replace("@ai ", ""))[0])
+    except (ValueError, SyntaxError, IndexError):
+        return []
+
+
+def set_keys(ident, keys):
+    call("setForeignShortcut", str(ident), "@ai []" if not keys else str(keys))
+
+
+def owner(code):
+    try:
+        got = ast.literal_eval(call("action", str(code)).replace("@as ", ""))[0]
+    except (ValueError, SyntaxError, IndexError):
+        return "?"
+    return f"{got[0]}/{got[1]}" if got else "free"
+
+
+def report():
+    rows = [("Meta+R", META | KEY_R), ("Meta+Shift+R", META | SHIFT | KEY_R)]
+    rows += [(f"Meta+Ctrl+Alt+{n}", META | CTRL | ALT | c) for n, c in ARROWS.items()]
+    rows += [(f"Meta+Ctrl+Alt+Shift+{n}", META | CTRL | ALT | SHIFT | c) for n, c in ARROWS.items()]
+    rows += [(f"Meta+Ctrl+Alt+{k}", META | CTRL | ALT | ord(k)) for k in "HJKLUINM"]
+    for label, code in rows:
+        print(f"{label:26} -> {owner(code)}")
+
+
+if "--check" not in sys.argv:
+    meta_r = META | KEY_R
+    spectacle = keys_of(SPECTACLE)
+    if meta_r in spectacle:
+        set_keys(SPECTACLE, [k for k in spectacle if k != meta_r])
+    if keys_of(RESIZE) != [meta_r]:
+        set_keys(RESIZE, [meta_r])
+report()
+sys.exit(0 if owner(META | KEY_R) == "kwin/ResizeMode" else 1)

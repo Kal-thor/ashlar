@@ -1,0 +1,4 @@
+{
+ "KPlugin": {"Id": "ashlar-fullscreen-fill", "Name": "Fullscreen and fill", "Description": "Meta+F real fullscreen, Meta+Shift+F fill the work area keeping gaps (Hyprland fullscreen 0/1)", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": false},
+ "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <group name="">
+        <entry name="OverlayPercent" type="Int">
+            <label>Share of the screen the scratchpad fills</label>
+            <default>97</default>
+            <min>50</min>
+            <max>100</max>
+        </entry>
+        <entry name="TileGap" type="Int">
+            <label>Gap between scratchpad windows in pixels</label>
+            <default>5</default>
+            <min>0</min>
+            <max>64</max>
+        </entry>
+        <entry name="ResizeStep" type="Int">
+            <label>Pixels each resize keypress moves a tile edge</label>
+            <default>60</default>
+            <min>10</min>
+            <max>400</max>
+        </entry>
+    </group>
+</kcfg>

@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-theme-picker",
+        "Name": "Ashlar: Theme Picker and Wallpapers",
+        "Description": "Meta+Ctrl+Shift+Space opens a preview grid of Global Themes; Enter applies one with its extras (border, Konsole, btop, wallpaper). Meta+Ctrl+Shift+W / Meta+Ctrl+Alt+Shift+W cycle the theme's wallpapers, with an optional timer",
+        "Version": "1.1",
+        "License": "GPL-3.0-or-later",
+        "EnabledByDefault": true
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

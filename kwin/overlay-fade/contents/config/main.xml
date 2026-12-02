@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Scripted effects only see keys declared here: without this file effect.readConfig()
+     always returns the default. kwinrc [Effect-ashlar_overlay_fade] -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+    <kcfgfile name=""/>
+    <group name="">
+        <entry name="FadeInDuration" type="Int">
+            <default>100</default>
+        </entry>
+        <entry name="FadeOutDuration" type="Int">
+            <default>100</default>
+        </entry>
+        <!-- menu animation (tools/overlay/overlayanim.js); the QML side gets them from the helper -->
+        <entry name="MenuAnimation" type="String">
+            <default></default>
+        </entry>
+        <entry name="MenuSpeed" type="String">
+            <default></default>
+        </entry>
+        <entry name="CustomDimDuration" type="String">
+            <default></default>
+        </entry>
+        <entry name="CustomCardStyle" type="String">
+            <default></default>
+        </entry>
+        <entry name="CustomCardDuration" type="String">
+            <default></default>
+        </entry>
+        <entry name="CustomEasing" type="String">
+            <default></default>
+        </entry>
+    </group>
+</kcfg>

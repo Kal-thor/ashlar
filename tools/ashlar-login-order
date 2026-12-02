@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# At login: make sure the scratchpad (and float-memory) hear about new windows
+# before Krohnkite.
+#
+# Both scripts react to KWin's windowAdded, in the order they connected. If the
+# scratchpad goes first, a window opened into the scratchpad is marked before
+# Krohnkite sees it, so Krohnkite never tiles it into the desktop behind. KWin
+# starts Krohnkite first, so this reloads Krohnkite's config once both are up:
+# a config reload reconnects Krohnkite's handlers after the scratchpad's.
+# Krohnkite only reloads when a setting really changed, so one harmless value is
+# nudged and then put back exactly as it was.
+# float-memory (when enabled) also needs to go first: it makes a remembered-floating
+# window float before Krohnkite would tile it.
+set -u
+scripting() { qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting."$@" 2>/dev/null; }
+reconfigure() { qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1; sleep 1.5; }
+
+floatmem=false
+[ "$(kreadconfig6 --file kwinrc --group Plugins --key ashlar-float-memoryEnabled --default true)" = true ] && floatmem=true
+for _ in $(seq 120); do
+    [ "$(scripting isScriptLoaded scratchpad)" = true ] && [ "$(scripting isScriptLoaded krohnkite)" = true ] \
+        && { [ $floatmem = false ] || [ "$(scripting isScriptLoaded float-memory)" = true ]; } && break
+    sleep 0.5
+done
+sleep 2
+
+kwin_pid=$(pgrep -xo kwin_wayland) || { echo "kwin_wayland not running"; exit 1; }
+# Timestamp (unix seconds) of the last journal line from this KWin matching $1.
+last() {
+    journalctl --user -u plasma-kwin_wayland.service "_PID=$kwin_pid" -o short-unix --no-pager 2>/dev/null \
+        | grep -E "$1" | tail -1 | cut -d' ' -f1
+}
+krohnkite_after_pad() {
+    local pad kk
+    pad=$(last "SCRATCHPAD: loaded"); kk=$(last "KROHNKITE: (starting the script|configuration reloaded)")
+    [ -n "$pad" ] && [ -n "$kk" ] && awk "BEGIN { exit !($kk > $pad) }" || return 1
+    if [ $floatmem = true ]; then
+        local fm
+        fm=$(last "FLOATMEM: loaded")
+        [ -n "$fm" ] && awk "BEGIN { exit !($kk > $fm) }" || return 1
+    fi
+}
+
+if krohnkite_after_pad; then
+    echo "order already right: Krohnkite reacts after the scratchpad$([ $floatmem = true ] && echo " and float-memory")"
+    exit 0
+fi
+
+key=floatSizeStepWidth
+old=$(kreadconfig6 --file kwinrc --group Script-krohnkite --key "$key")
+kwriteconfig6 --file kwinrc --group Script-krohnkite --key "$key" "$(( ${old:-6} == 7 ? 8 : 7 ))"
+reconfigure
+if [ -n "$old" ]; then
+    kwriteconfig6 --file kwinrc --group Script-krohnkite --key "$key" "$old"
+else
+    kwriteconfig6 --file kwinrc --group Script-krohnkite --key "$key" --delete
+fi
+reconfigure
+
+if krohnkite_after_pad; then
+    echo "reordered: Krohnkite now reacts after the scratchpad$([ $floatmem = true ] && echo " and float-memory") ($key restored to '${old:-default}')"
+else
+    echo "reorder failed: Krohnkite did not reload after the scratchpad"
+    exit 1
+fi

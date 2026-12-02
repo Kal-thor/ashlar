@@ -1,0 +1,17 @@
+[Unit]
+Description=Rebuild stale Ashlar plugins (border, cursor focus, profile watcher), then run ashlar-doctor
+# What it does and why: source: tools/ashlar_rebuild.py
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+# Wait for pacman to finish replacing files. Builds only what is stale (stamps);
+# notifies when something was rebuilt (log out and in) or the doctor finds new failures.
+ExecStartPre=/bin/sleep 20
+ExecStart=%h/.local/bin/ashlar-rebuild --auto
+# 2 = only warnings from ashlar-doctor: not a unit failure.
+SuccessExitStatus=2
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

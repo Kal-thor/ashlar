@@ -1,0 +1,12 @@
+[Unit]
+Description=Make the scratchpad see new windows before Krohnkite does
+# What it does and why: source: tools/ashlar-login-order
+After=plasma-kwin_wayland.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ashlar-login-order
+
+[Install]
+WantedBy=graphical-session.target

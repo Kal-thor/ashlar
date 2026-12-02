@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-cheatsheet",
+        "Name": "Ashlar: Keybind Cheat Sheet",
+        "Description": "Meta+/ shows every Meta shortcut, read live from your shortcut settings",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

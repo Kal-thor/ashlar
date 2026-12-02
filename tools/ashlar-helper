@@ -1,0 +1,532 @@
+#!/usr/bin/env -S ${HOME}/.local/share/ashlar/venv/bin/python -IS
+"""Small D-Bus helper for the Ashlar KWin scripts.
+
+KWin scripts can't start programs or read /proc, and their D-Bus calls send
+numbers as signed ints, which systemd's own API rejects. This fills those gaps:
+
+  io.github.kal_thor.Ashlar.Helper  /  interface io.github.kal_thor.Ashlar.Helper
+    UnitOfPid(i pid) -> s     systemd unit (scope) the process runs in, "" if gone.
+                              A program started from a terminal shares its scope.
+    Launch(s app_id) -> b     start an app from its .desktop file (own scope).
+    ToggleCheatSheet() -> b   open the keybind cheat sheet (live shortcut list),
+                              or close it if it's open. True if it opened.
+    TogglePowerMenu() -> b    power menu (Meta+X, tools/power/), or close it. The
+                              helper makes the chosen call (ashlar_power.py);
+                              dry run: $XDG_RUNTIME_DIR/ashlar-power-dryrun.
+    ToggleThemePicker() -> b  Global Theme picker (Meta+Ctrl+Shift+Space,
+                              tools/themepicker/), or close it. Applies the chosen
+                              theme only if it was offered (ashlar_themepicker.py).
+    PickSetup() -> b          open the saved-setup picker (Meta+O), or close it.
+                              Picking loads it (app-rules "Load setup N" action);
+                              typing a new name saves what's open now.
+    ZenToggle(s desktop_id, s desktops_json) -> b
+                              Zen mode (Meta+Z, kwin/zen): no gaps / focus border.
+                              Desktop id only matters in per-desktop scope.
+    ZenSync(s desktops_json) -> b   desktops or settings changed: re-derive config.
+    ZenStartup() -> b         KWin script loaded: undo Zen left over from a previous
+                              login (Zen doesn't persist). See ashlar_zen.py.
+    ZenOff() -> b             turn Zen off everywhere (settings page, disabling it).
+    CycleWallpaper(i step, b timer) -> b
+                              next (+1) / previous (-1) wallpaper of the theme in use
+                              (Meta+Ctrl+Shift+W / Meta+Ctrl+Alt+Shift+W, kwin/theme-picker):
+                              `theme-extras wallpaper next|prev` in a thread, then a
+                              Plasma OSD with name and n/N. timer=true (the script's
+                              QTimer): no OSD, and skipped while the screen is locked.
+    WallpaperTimer() -> i     the theme's wallpaper timer in minutes (0 = off), as
+                              theme-extras mirrored it into kwinrc.
+
+Every overlay's JSON carries "anim": the menu animation settings (ashlar_menuanim.py,
+read on every open). An overlay prints its choice before it animates out, and the helper acts
+on the line at once, so the closing animation never delays the action.
+
+Started on demand by D-Bus activation
+(~/.local/share/dbus-1/services/io.github.kal_thor.Ashlar.Helper.service) and exits after
+a minute idle, so it costs nothing while unused.
+
+Kept light while it waits: started with -I -S (no site module; the venv's
+site-packages is added by hand), and anything only some calls need is imported
+by those calls.
+"""
+import os
+import signal
+import sys
+
+# Only what every call needs is imported here; json, subprocess, pathlib and the
+# cheat-sheet/Zen modules load on first use (they'd add ~2 MB to an idle helper).
+HERE = os.path.dirname(os.path.realpath(__file__))
+if not any(p.endswith("site-packages") for p in sys.path):  # -S: add the venv's jeepney
+    sys.path.append(f"{sys.prefix}/lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages")
+sys.path.insert(0, HERE)
+
+from jeepney import HeaderFields, MatchRule, MessageType, new_error, new_method_return  # noqa: E402
+from jeepney.bus_messages import message_bus  # noqa: E402
+from jeepney.io.blocking import open_dbus_connection  # noqa: E402
+
+NAME = "io.github.kal_thor.Ashlar.Helper"
+IDLE_SECONDS = 60
+
+
+def read_text(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def write_text(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def unlink(path: str) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def unit_of_pid(pid: int) -> str:
+    try:
+        text = read_text(f"/proc/{int(pid)}/cgroup")
+    except (OSError, ValueError):
+        return ""
+    # cgroup v2: one "0::/user.slice/.../app.slice/app-foo-123.scope[/sub]" line.
+    # Report the app-level unit, as systemd does: some apps nest cgroups inside
+    # it (Konsole: app-...scope/main.scope for itself, .../tab(N).scope per tab).
+    for line in text.splitlines():
+        if line.startswith("0::"):
+            parts = [p for p in line[3:].split("/") if p]
+            for part in parts:
+                if part.startswith("app-") and part.endswith((".scope", ".service")):
+                    return part
+            return parts[-1] if parts else ""
+    return ""
+
+
+def desktop_file(app_id: str) -> str | None:
+    app_id = app_id.removesuffix(".desktop")
+    dirs = [os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))]
+    dirs += os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    for d in dirs:
+        f = os.path.join(d, "applications", app_id + ".desktop")
+        if os.path.isfile(f):
+            return f
+    return None
+
+
+def launch(app_id: str) -> bool:
+    import subprocess
+    f = desktop_file(app_id)
+    if f is None:
+        return False
+    # kioclient puts the app in its own app-*.scope, so it outlives this helper.
+    subprocess.Popen(["kioclient", "exec", f], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
+
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+SHEET_QML = os.path.join(HERE, "cheatsheet", "cheatsheet.qml")
+SHEET_PID = os.path.join(RUNTIME, "ashlar-cheatsheet.pid")
+SHEET_DATA = os.path.join(RUNTIME, "ashlar-cheatsheet.json")
+
+
+def running(pid_file: str, qml: str) -> int:
+    """PID of our qml window from pid_file if it's still that window, else 0."""
+    try:
+        pid = int(read_text(pid_file))
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if qml in f.read().decode(errors="replace"):
+                return pid
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def sheet_running() -> int:
+    return running(SHEET_PID, SHEET_QML)
+
+
+def toggle_cheat_sheet() -> bool:
+    pid = sheet_running()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        unlink(SHEET_PID)
+        return False
+    import json
+    import subprocess
+    import ashlar_keys
+    import ashlar_menuanim
+    data = ashlar_keys.build()
+    data["anim"] = ashlar_menuanim.current()
+    write_text(SHEET_DATA, json.dumps(data))
+    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1")
+    debug = data["anim"].get("debug")
+    if debug:                          # menu animation debug: per-frame MENUANIM lines -> the log
+        env["QT_FORCE_STDERR_LOGGING"] = "1"
+    proc = subprocess.Popen(["/usr/lib/qt6/bin/qml", SHEET_QML, "--", SHEET_DATA], env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE if debug else subprocess.DEVNULL,
+                            text=True, start_new_session=True)
+    write_text(SHEET_PID, str(proc.pid))
+    if debug:
+        import threading
+
+        def drain():
+            for line in proc.stderr:
+                ashlar_menuanim.append_debug(line)
+            proc.wait()
+        threading.Thread(target=drain, daemon=True).start()
+    return True
+
+
+PICKER_QML = os.path.join(HERE, "setups", "picker.qml")
+PICKER_PID = os.path.join(RUNTIME, "ashlar-setups.pid")
+PICKER_DATA = os.path.join(RUNTIME, "ashlar-setups.json")
+RULES_TOOL = os.path.join(HERE, "ashlar_rules.py")
+
+
+def app_label(app_id: str) -> str:
+    import configparser
+    f = desktop_file(app_id)
+    if f:
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            cp.read(f, encoding="utf-8")
+            return cp.get("Desktop Entry", "Name", fallback=app_id)
+        except (configparser.Error, UnicodeDecodeError):
+            pass
+    return app_id
+
+
+def picker_running() -> int:
+    return running(PICKER_PID, PICKER_QML)
+
+
+def act_on_pick(line: str) -> None:
+    """'load N' or 'save NAME', as printed by picker.qml."""
+    import subprocess
+    verb, _, arg = line.partition(" ")
+    if verb == "load" and arg.isdigit():
+        subprocess.run(["qdbus6", "org.kde.kglobalaccel", "/component/kwin",
+                        "org.kde.kglobalaccel.Component.invokeShortcut", f"SetupLoad{arg}"], capture_output=True)
+    elif verb == "save" and arg.strip():
+        out = subprocess.run([sys.executable, RULES_TOOL, "save", arg], capture_output=True, text=True)
+        subprocess.run(["notify-send", "-a", "Saved setups", "-i", "document-save", "-t", "4000", "Saved setups",
+                        (out.stdout.strip() or out.stderr.strip() or "Couldn't save").capitalize()])
+
+
+def pick_setup() -> bool:
+    pid = picker_running()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        unlink(PICKER_PID)
+        return False
+    import json
+    import subprocess
+    import threading
+    raw = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", "Script-ashlar-app-rules", "--key", "Setups",
+                          "--default", "[]"], capture_output=True, text=True).stdout
+    try:
+        setups = json.loads(raw)
+    except ValueError:
+        setups = []
+    for s in setups:
+        for a in s.get("apps", []):
+            a["label"] = app_label(a.get("app", ""))
+    import ashlar_menuanim
+    write_text(PICKER_DATA, json.dumps({"setups": setups, "anim": ashlar_menuanim.current()}))
+    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QT_FORCE_STDERR_LOGGING="1")
+    proc = subprocess.Popen(["/usr/lib/qt6/bin/qml", PICKER_QML, "--", PICKER_DATA], env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    write_text(PICKER_PID, str(proc.pid))
+
+    def wait():
+        for line in proc.stderr:
+            if "HYPRPICK " in line:
+                act_on_pick(line.split("HYPRPICK ", 1)[1].strip())
+            elif "MENUANIM " in line:
+                ashlar_menuanim.append_debug(line)
+        proc.wait()
+        unlink(PICKER_PID)
+    threading.Thread(target=wait).start()  # keeps the helper alive until it's closed
+    return True
+
+
+POWER_QML = os.path.join(HERE, "power", "powermenu.qml")
+POWER_PID = os.path.join(RUNTIME, "ashlar-power.pid")
+POWER_DATA = os.path.join(RUNTIME, "ashlar-power.json")
+POWER_LOG = os.path.join(RUNTIME, "ashlar-power.log")
+
+
+def power_log(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)   # journal (D-Bus activated service)
+    with open(POWER_LOG, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def act_on_power(line: str, allowed) -> bool:
+    """'... HYPRPOWER run <id>' printed by powermenu.qml: do it (or only log it in dry-run)."""
+    import ashlar_power
+    _, sep, rest = line.partition("HYPRPOWER run ")
+    if not sep or not rest.strip():
+        return False
+    return ashlar_power.run(rest.strip(), allowed, dry_run=ashlar_power.dry_run_active(), log=power_log)
+
+
+def power_running() -> int:
+    return running(POWER_PID, POWER_QML)
+
+
+def toggle_power_menu() -> bool:
+    """Power menu (Meta+X): open it, or close it if it's open (closing never acts)."""
+    pid = power_running()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        unlink(POWER_PID)
+        return False
+    import json
+    import subprocess
+    import threading
+    import ashlar_power
+    import ashlar_menuanim
+    data = ashlar_power.current_menu_data()
+    allowed = [e["id"] for e in data["entries"]]
+    data["anim"] = ashlar_menuanim.current()
+    write_text(POWER_DATA, json.dumps(data))
+    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QT_FORCE_STDERR_LOGGING="1")
+    proc = subprocess.Popen(["/usr/lib/qt6/bin/qml", POWER_QML, "--", POWER_DATA], env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    write_text(POWER_PID, str(proc.pid))
+
+    def wait():
+        for line in proc.stderr:
+            if "HYPRPOWER run " in line:
+                act_on_power(line, allowed)
+            elif "MENUANIM " in line:
+                ashlar_menuanim.append_debug(line)
+            elif "qml" in line and ("rror" in line or "TypeError" in line):
+                power_log("HYPRPOWER qml: " + line.strip())
+        proc.wait()
+        if running(POWER_PID, POWER_QML) in (0, proc.pid):
+            unlink(POWER_PID)
+    threading.Thread(target=wait).start()  # keeps the helper alive until it's closed
+    return True
+
+
+THEME_QML = os.path.join(HERE, "themepicker", "themepicker.qml")
+THEME_PID = os.path.join(RUNTIME, "ashlar-themepicker.pid")
+THEME_DATA = os.path.join(RUNTIME, "ashlar-themepicker.json")
+
+
+def theme_log(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)   # journal (D-Bus activated service)
+
+
+def act_on_theme(line: str, allowed, current: str) -> bool:
+    """'... HYPRTHEME apply <id>' printed by themepicker.qml: switch, if it was offered."""
+    import ashlar_themepicker
+    _, sep, rest = line.partition("HYPRTHEME apply ")
+    if not sep or not rest.strip():
+        return False
+    return ashlar_themepicker.apply(rest.strip(), allowed, current=current, log=theme_log)
+
+
+def theme_picker_running() -> int:
+    return running(THEME_PID, THEME_QML)
+
+
+def toggle_theme_picker() -> bool:
+    """Theme picker: open it, or close it if it's open (closing never changes the theme)."""
+    pid = theme_picker_running()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        unlink(THEME_PID)
+        return False
+    import json
+    import subprocess
+    import threading
+    import ashlar_themepicker
+    import ashlar_menuanim
+    missing = []                       # wallpapers without a Blades copy yet: made after the window opens
+    data = ashlar_themepicker.picker_data(test_pick=ashlar_themepicker.consume_test_pick(), missing=missing)
+    allowed = [t["id"] for t in data["themes"]]
+    if "testPick" in data:
+        theme_log(f"HYPRTHEME test pick armed: {data['testPick']}")
+    data["anim"] = ashlar_menuanim.current()
+    write_text(THEME_DATA, json.dumps(data))
+    env = dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QT_FORCE_STDERR_LOGGING="1")
+    proc = subprocess.Popen(["/usr/lib/qt6/bin/qml", THEME_QML, "--", THEME_DATA], env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            text=True, start_new_session=True)
+    write_text(THEME_PID, str(proc.pid))
+    if missing:                        # niced magick, never on the open path; the next open uses the copies
+        threading.Thread(target=ashlar_themepicker.make_thumbnails, args=(missing,), daemon=True).start()
+
+    def wait():
+        chosen, tab, applying = None, None, None
+        for line in proc.stderr:
+            if "HYPRTHEME apply " in line and chosen is None:
+                # Switch right away: the window prints this, then plays its closing
+                # animation; the switch never waits for it.
+                chosen = line
+                applying = threading.Thread(target=act_on_theme, args=(chosen, allowed, data["current"]))
+                applying.start()
+            elif "HYPRTHEME tab " in line:
+                tab = line.partition("HYPRTHEME tab ")[2].strip()
+            elif "MENUANIM " in line:
+                ashlar_menuanim.append_debug(line)
+            elif "qml" in line and ("rror" in line or "TypeError" in line):
+                theme_log("HYPRTHEME qml: " + line.strip())
+        proc.wait()
+        if running(THEME_PID, THEME_QML) in (0, proc.pid):
+            unlink(THEME_PID)
+        if tab is not None:            # the tab used last: the next open starts there (only offered tabs)
+            ashlar_themepicker.save_last_tab(tab, data["tabs"])
+        if applying:
+            applying.join()
+    threading.Thread(target=wait).start()  # keeps the helper alive until it's closed and applied
+    return True
+
+
+def zen():
+    import ashlar_zen
+    return ashlar_zen
+
+
+EXTRAS_TOOL = os.environ.get("ASHLAR_EXTRAS_TOOL") or os.path.expanduser("~/.local/bin/ashlar-theme-extras")
+WALLPAPER_ICON = "preferences-desktop-wallpaper"
+
+
+def screen_locked() -> bool:
+    import subprocess
+    try:
+        r = subprocess.run(["qdbus6", "org.freedesktop.ScreenSaver", "/ScreenSaver",
+                            "org.freedesktop.ScreenSaver.GetActive"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.stdout.strip() == "true"
+
+
+def osd(text: str, icon: str = WALLPAPER_ICON) -> None:
+    """Plasma's own on-screen display (the volume/brightness bubble): nothing to start or keep."""
+    import subprocess
+    try:
+        subprocess.run(["qdbus6", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService.showText",
+                        icon, text], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def wallpaper_message(out: dict, from_timer: bool) -> str:
+    """What the OSD says after a cycle ("" = nothing; the timer is always quiet)."""
+    if from_timer:
+        return ""
+    if out.get("disabled"):
+        return "Ashlar doesn't manage the wallpaper (settings page, Theme)"
+    if out.get("changed"):
+        return f"{out.get('name', '')}  {out.get('index', 0) + 1}/{out.get('count', 0)}"
+    if out.get("count", 0) <= 1:
+        return "This theme has one wallpaper: add more in Ashlar › Manage themes…"
+    return ""
+
+
+def run_cycle(step: int, from_timer: bool) -> dict:
+    import json
+    import subprocess
+    r = subprocess.run([EXTRAS_TOOL, "wallpaper", "next" if step >= 0 else "prev"],
+                       capture_output=True, text=True, timeout=120)
+    try:
+        out = json.loads(r.stdout[r.stdout.index("{"):]) if "{" in r.stdout else {}
+    except ValueError:
+        out = {}
+    if r.returncode:
+        theme_log(f"HYPRWALL failed: {(r.stderr or r.stdout).strip()[-300:]}")
+        out = {"error": True}
+    else:
+        theme_log(f"HYPRWALL {'timer' if from_timer else 'key'} {step:+d}: "
+                  + (f"{out.get('index', 0) + 1}/{out.get('count')} {out.get('name')}" if out.get("changed")
+                     else f"no change ({out.get('count', 0)} wallpaper(s))"))
+    msg = "" if out.get("error") else wallpaper_message(out, from_timer)
+    if msg:
+        osd(msg)
+    return out
+
+
+def cycle_wallpaper(step: int, from_timer: bool) -> bool:
+    if from_timer and screen_locked():
+        theme_log("HYPRWALL timer: screen locked, skipped")
+        return False
+    import threading
+    threading.Thread(target=run_cycle, args=(1 if step >= 0 else -1, bool(from_timer))).start()
+    return True
+
+
+def wallpaper_timer() -> int:
+    import subprocess
+    try:
+        v = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", "Script-ashlar-theme-picker",
+                            "--key", "WallpaperTimerMinutes", "--default", "0"],
+                           capture_output=True, text=True, timeout=5).stdout.strip()
+        m = int(v or 0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+    return m if 0 <= m <= 24 * 60 else 0
+
+
+METHODS = {
+    "SmartGapsToggle": ("b", lambda: (zen().toggle_smart_gaps(),)),
+    "PickSetup": ("b", lambda: (pick_setup(),)),
+    "ToggleCheatSheet": ("b", lambda: (toggle_cheat_sheet(),)),
+    "TogglePowerMenu": ("b", lambda: (toggle_power_menu(),)),
+    "ToggleThemePicker": ("b", lambda: (toggle_theme_picker(),)),
+    "UnitOfPid": ("s", lambda pid: (unit_of_pid(pid),)),
+    "Launch": ("b", lambda app_id: (launch(app_id),)),
+    "ZenToggle": ("b", lambda desktop, desktops: (zen().toggle(desktop, desktops),)),
+    "ZenSync": ("b", lambda desktops: (zen().sync(desktops),)),
+    "ZenStartup": ("b", lambda: (zen().startup(),)),
+    "ZenOff": ("b", lambda: (zen().set_all(False),)),
+    "CycleWallpaper": ("b", lambda step, timer: (cycle_wallpaper(int(step), bool(timer)),)),
+    "WallpaperTimer": ("i", lambda: (wallpaper_timer(),)),
+}
+
+
+def main() -> int:
+    conn = open_dbus_connection(bus="SESSION")
+    # The call that started us (D-Bus activation) arrives as soon as we own the
+    # name, i.e. while send_and_get_reply() is still waiting, and jeepney drops
+    # messages nothing is filtering for. So start collecting calls first.
+    with conn.filter(MatchRule(type="method_call"), bufsize=64) as calls:
+        reply = conn.send_and_get_reply(message_bus.RequestName(NAME))
+        if reply.body[0] not in (1, 4):  # primary owner / already owner
+            return 1
+        while True:
+            try:
+                msg = conn.recv_until_filtered(calls, timeout=IDLE_SECONDS)
+            except TimeoutError:
+                return 0
+            handle(conn, msg)
+
+
+def handle(conn, msg) -> None:
+    while True:  # reap finished kioclient processes
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                break
+        except ChildProcessError:
+            break
+    if msg.header.message_type != MessageType.method_call:
+        return
+    member = msg.header.fields.get(HeaderFields.member)
+    if member not in METHODS:
+        conn.send(new_error(msg, "org.freedesktop.DBus.Error.UnknownMethod", "s", (str(member),)))
+        return
+    signature, fn = METHODS[member]
+    try:
+        conn.send(new_method_return(msg, signature, fn(*msg.body)))
+    except Exception as e:  # bad arguments
+        conn.send(new_error(msg, "org.freedesktop.DBus.Error.InvalidArgs", "s", (str(e),)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

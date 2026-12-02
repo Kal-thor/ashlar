@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-power-menu",
+        "Name": "Ashlar: Power Menu",
+        "Description": "Meta+X opens a keyboard power menu: lock, log out, suspend, reboot, shut down",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later",
+        "EnabledByDefault": true
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

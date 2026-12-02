@@ -1,0 +1,4 @@
+{
+ "KPlugin": {"Id": "ashlar-dwindle-splits", "Name": "Dwindle split controls", "Description": "Preselect where the next tile opens in Krohnkite's dwindle (BTree) layout (Hyprland layoutmsg preselect)", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": false},
+ "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

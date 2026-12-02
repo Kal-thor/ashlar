@@ -1,0 +1,4 @@
+{
+    "KPlugin": {"Id": "ashlar-jump-last-window", "Name": "Ashlar: Jump to Last Window", "Description": "Alternate recent normal windows without reviving hidden scratchpads", "Version": "1.0", "License": "GPL-3.0-or-later", "EnabledByDefault": true},
+    "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

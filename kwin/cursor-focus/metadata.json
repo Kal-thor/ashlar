@@ -1,0 +1,9 @@
+{
+  "KPlugin": {
+    "Name": "Ashlar: Cursor follows focus, popup-aware hover focus",
+    "Description": "Keyboard-triggered cursor placement and focus follows mouse that keeps popups open; configured in Ashlar",
+    "Category": "Accessibility",
+    "License": "GPL-3.0-or-later",
+    "EnabledByDefault": false
+  }
+}

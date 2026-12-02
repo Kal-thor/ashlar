@@ -1,0 +1,1 @@
+{"KPlugin":{"Id":"ashlar-resize-both","Name":"Ashlar: Resize Both Dimensions","Description":"Grow or shrink the focused window using scratchpad-aware resize actions","Version":"1.0","License": "GPL-3.0-or-later"},"X-Plasma-API":"javascript","X-Plasma-MainScript":"code/main.js","KPackageStructure":"KWin/Script"}

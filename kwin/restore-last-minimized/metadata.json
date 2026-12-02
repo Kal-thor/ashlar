@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [{ "Name": "Kal-thor" }],
+        "Category": "Window Management",
+        "Description": "Restores the most recently minimized window on the current desktop. The key is under Keyboard > Shortcuts > KWin.",
+        "EnabledByDefault": false,
+        "Icon": "window-restore",
+        "Id": "ashlar-restore-last-minimized",
+        "License": "GPL-3.0-or-later",
+        "Name": "Restore Last Minimized",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Build the rounded-corners effect with our animated-gradient patch and install
+# it to ~/.local/lib/qt6/plugins (KWin finds it there before the system copy,
+# via QT_PLUGIN_PATH from ~/.config/plasma-workspace/env/ashlar.sh).
+#
+# Same upstream commit as the installed AUR package (kwin-effect-rounded-corners-git),
+# so the only difference is our patch. Run (with --no-reload) by ashlar-rebuild
+# (tools/ashlar_rebuild.py; ashlar-rebuild.path) whenever KWin or that package
+# changes; a plugin built against an older KWin won't load.
+#
+#   build-animated-border             build + install + reload the effect
+#   build-animated-border --check     only report whether a rebuild is needed
+#   build-animated-border --no-reload build + install only (ashlar-rebuild uses this
+#                                     after KWin updates: the running KWin is still the old
+#                                     one, so loading the new build there would fail)
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+PATCH="$HERE/rounded-corners/animated-gradient.patch"
+SRC="${XDG_CACHE_HOME:-$HOME/.cache}/ashlar/rounded-corners-src"
+UPSTREAM="https://github.com/matinlotfali/KDE-Rounded-Corners.git"
+DEST="$HOME/.local/lib/qt6/plugins/kwin/effects/plugins"
+STAMP="$HOME/.local/state/ashlar/animated-border.stamp"
+
+# commit of the installed package (version looks like 0.11.0.r0.g66d7ce9-1)
+commit=$(pacman -Q kwin-effect-rounded-corners-git 2>/dev/null | sed -E 's/.*\.g([0-9a-f]+)-[0-9]+$/\1/')
+[ -n "$commit" ] || { echo "kwin-effect-rounded-corners-git is not installed"; exit 1; }
+kwin=$(pacman -Q kwin | cut -d' ' -f2)
+want="$commit kwin=$kwin patch=$(sha256sum "$PATCH" | cut -c1-12)"
+
+if [ "${1:-}" = "--check" ]; then
+    [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$want" ] && [ -f "$DEST/kwin4_effect_shapecorners.so" ] \
+        && { echo "up to date ($want)"; exit 0; } || { echo "rebuild needed: $want"; exit 2; }
+fi
+
+if [ ! -d "$SRC/.git" ]; then
+    git clone -q "$UPSTREAM" "$SRC"
+fi
+git -C "$SRC" fetch -q origin 2>/dev/null || true
+git -C "$SRC" reset -q --hard
+git -C "$SRC" clean -qfdx
+git -C "$SRC" checkout -q "$commit"
+git -C "$SRC" apply "$PATCH"
+
+cmake -S "$SRC" -B "$SRC/build" -G Ninja -Wno-dev -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$SRC/build" >/dev/null
+
+mkdir -p "$DEST" "$(dirname "$STAMP")"
+install -m 755 "$SRC/build/bin/kwin/effects/plugins/kwin4_effect_shapecorners.so" "$DEST/"
+echo "$want" > "$STAMP"
+
+[ "${1:-}" = "--no-reload" ] && { echo "built and installed animated border ($want); log out and in to load it"; exit 0; }
+# reload it in the running session
+qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
+echo "built and installed animated border ($want)"

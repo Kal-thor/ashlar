@@ -1,0 +1,4 @@
+{
+    "KPlugin": {"Id": "ashlar-pin-window", "Name": "Ashlar: Pin Window", "Description": "Toggle the focused window on top and on all desktops", "Version": "1.0", "License": "GPL-3.0-or-later"},
+    "X-Plasma-API": "javascript", "X-Plasma-MainScript": "code/main.js", "KPackageStructure": "KWin/Script"
+}

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-swallow",
+        "Name": "Ashlar: Terminal Swallowing",
+        "Description": "A GUI app started from a terminal takes the terminal's tile until it closes",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

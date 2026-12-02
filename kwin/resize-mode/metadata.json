@@ -1,0 +1,9 @@
+{
+  "KPlugin": {
+    "Name": "Ashlar: Resize mode",
+    "Description": "Keyboard grab for the Meta+R resize mode (arrows/HJKL); configured in Ashlar",
+    "Category": "Accessibility",
+    "License": "GPL-3.0-or-later",
+    "EnabledByDefault": true
+  }
+}

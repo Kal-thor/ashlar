@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "ashlar-pip",
+        "Name": "Ashlar: Picture-in-Picture Pinning",
+        "Description": "Pops video windows into a corner, on top, on every desktop",
+        "Version": "1.0",
+        "License": "GPL-3.0-or-later"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

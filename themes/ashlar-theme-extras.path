@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply Ashlar theme extras when the Global Theme changes
+PartOf=graphical-session.target
+
+[Path]
+# Global Themes write LookAndFeelPackage to kdeglobals and kdedefaults/package.
+# No polling: systemd watches with inotify and starts the oneshot service.
+PathChanged=%h/.config/kdeglobals
+PathChanged=%h/.config/kdedefaults/package
+Unit=ashlar-theme-extras.service
+
+[Install]
+WantedBy=graphical-session.target

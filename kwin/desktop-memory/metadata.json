@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Name": "Desktop Memory",
+        "Description": "Puts windows back on the virtual desktop they were on before you logged out",
+        "Icon": "preferences-desktop-virtual",
+        "Authors": [{ "Name": "Kal-thor" }],
+        "Id": "ashlar-desktop-memory",
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "declarativescript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}
