@@ -8,7 +8,14 @@ and every part can be switched off from one settings page.
 > **Status: early.** Ashlar is built and tested on one machine (CachyOS, Plasma 6.8, Wayland).
 > Expect rough edges, and please open an issue when something breaks.
 
-<!-- Screenshots: docs/screenshots/ (to be added) -->
+![Tiled windows with the animated focus border, using a theme generated from KDE's stock "Next" wallpaper](docs/screenshots/tiling.png)
+
+| | |
+|---|---|
+| ![Keybind cheat sheet (Meta+/)](docs/screenshots/cheat-sheet.png) | ![Power menu (Meta+X)](docs/screenshots/power-menu.png) |
+| Keybind cheat sheet (Meta+/), read live from your shortcuts | Keyboard power menu (Meta+X) |
+| ![The Ashlar page in System Settings](docs/screenshots/settings.png) | ![A theme preview generated from a wallpaper](docs/screenshots/theme-preview.png) |
+| System Settings › Ashlar | A theme generated from a wallpaper (preview render) |
 
 ## Features
 
