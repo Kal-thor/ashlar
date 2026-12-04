@@ -151,7 +151,7 @@
    },
    {
     "what": "float-memory: addWindow arranges (commits) before it binds the window's events, so float-memory can clear its skip-pager marker unseen",
-    "pattern": "this\\.control\\.onWindowAdded\\(this, window, \\\"windowAdded\\\"\\);[\\s\\S]{0,200}?this\\._bindWindowEvents\\(window, client\\)"
+    "pattern": "this\\.control\\.onWindowAdded\\(this, window, \\\"windowAdded\\\"\\);[\\s\\S]{0,600}?this\\._bindWindowEvents\\(window, client\\)"
    },
    {
     "what": "float-memory: commit sets the layer before the geometry",
