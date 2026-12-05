@@ -548,6 +548,58 @@ void Ashlar::runHealthCheck()
     p->start(QDir::homePath() + QStringLiteral("/.local/bin/ashlar-doctor"), {QStringLiteral("--json")});
 }
 
+bool Ashlar::keybinds(const QStringList &args)
+{
+    if (m_keybindsProcess) {
+        return false;
+    }
+    QString tool = qEnvironmentVariable("ASHLAR_KEYBINDS");
+    if (tool.isEmpty()) {
+        tool = QDir::homePath() + QStringLiteral("/.local/bin/ashlar-keybinds");
+    }
+    auto *p = new QProcess(this);
+    m_keybindsProcess = p;
+    Q_EMIT keybindsBusyChanged();
+    auto finish = [this, p, args](const QString &failure) {
+        if (m_keybindsProcess != p) {
+            return;
+        }
+        QVariantMap result;
+        QString error = failure;
+        if (error.isEmpty()) {
+            QJsonParseError parseError;
+            result = QJsonDocument::fromJson(p->readAllStandardOutput(), &parseError).object().toVariantMap();
+            if (parseError.error != QJsonParseError::NoError || !result.contains(QStringLiteral("ok"))) {
+                error = QStringLiteral("ashlar-keybinds gave no answer: ")
+                    + QString::fromUtf8(p->readAllStandardError()).trimmed().right(300);
+                result.clear();
+            } else if (!result.value(QStringLiteral("ok")).toBool()) {
+                error = result.value(QStringLiteral("error")).toString();
+            }
+        }
+        m_keybindsProcess = nullptr;
+        p->deleteLater();
+        // An import changes key labels shown on this page (power menu, cheat sheet...).
+        if (args.value(0) == QLatin1String("import") && !args.contains(QStringLiteral("--dry-run"))) {
+            m_shortcutCache.clear();
+            bump();
+        }
+        Q_EMIT keybindsBusyChanged();
+        Q_EMIT keybindsFinished(args, error.isEmpty(), error, result);
+    };
+    // Exit 1 carries {"ok": false, "error"}; only a crash or a missing tool has no answer.
+    connect(p, &QProcess::finished, this, [finish](int, QProcess::ExitStatus status) {
+        finish(status == QProcess::NormalExit ? QString() : QStringLiteral("ashlar-keybinds crashed"));
+    });
+    connect(p, &QProcess::errorOccurred, this, [finish, tool](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) {
+            finish(QStringLiteral("ashlar-keybinds isn't installed (%1)").arg(tool));
+        }
+    });
+    p->start(tool, QStringList{QStringLiteral("--json")} + args);
+    return true;
+}
+
 void Ashlar::openShortcuts()
 {
     QProcess::startDetached(QStringLiteral("systemsettings"), {QStringLiteral("kcm_keys")});

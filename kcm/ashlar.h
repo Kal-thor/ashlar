@@ -27,6 +27,7 @@ class Ashlar : public KQuickConfigModule
     // pickerCount, trash}); empty until the first themeLib() call finishes.
     Q_PROPERTY(QVariantMap themeLibrary READ themeLibrary NOTIFY themeLibraryChanged)
     Q_PROPERTY(bool themeLibraryBusy READ themeLibraryBusy NOTIFY themeLibraryBusyChanged)
+    Q_PROPERTY(bool keybindsBusy READ keybindsBusy NOTIFY keybindsBusyChanged)
 
 public:
     Ashlar(QObject *parent, const KPluginMetaData &data);
@@ -37,11 +38,16 @@ public:
     bool healthRunning() const { return m_healthProcess != nullptr; }
     QVariantMap themeLibrary() const { return m_themeLibrary; }
     bool themeLibraryBusy() const { return m_themeLibProcess != nullptr; }
+    bool keybindsBusy() const { return m_keybindsProcess != nullptr; }
 
     // Runs `ashlar-themelib <args...>` in the background, one call at a time (queued).
     // Changes are written at once (not staged until Apply). Each call ends with
     // themeLibFinished(args, ok, error, result) and, when it carried one, a new themeLibrary.
     Q_INVOKABLE void themeLib(const QStringList &args);
+    // Runs `ashlar-keybinds --json <args>` (export FILE | import FILE [--only-ashlar] [--dry-run])
+    // without blocking; ends with keybindsFinished(args, ok, error, result). One at a time.
+    // Changes are made at once by the tool (KDE's shortcut service), not staged until Apply.
+    Q_INVOKABLE bool keybinds(const QStringList &args);
     // Makes a QML Window a dialog of the System Settings window that has focus (the page itself
     // renders off-screen, so Qt can't find a real parent): KWin centres it and Krohnkite floats it.
     Q_INVOKABLE bool makeDialogOfFocusedWindow(QObject *window) const;
@@ -89,6 +95,8 @@ Q_SIGNALS:
     void themeLibraryChanged();
     void themeLibraryBusyChanged();
     void themeLibFinished(const QStringList &args, bool ok, const QString &error, const QVariantMap &result);
+    void keybindsBusyChanged();
+    void keybindsFinished(const QStringList &args, bool ok, const QString &error, const QVariantMap &result);
 
 private:
     static QString pendingKey(const QString &file, const QString &group, const QString &key);
@@ -102,6 +110,7 @@ private:
     QVariantMap m_themeLibrary;
     QList<QStringList> m_themeLibQueue;
     class QProcess *m_themeLibProcess = nullptr;
+    class QProcess *m_keybindsProcess = nullptr;
 
     // get()/set() with file "systemd" treat key as a user unit name and the value
     // as whether it's enabled. Cached per load, since asking systemctl is a process.

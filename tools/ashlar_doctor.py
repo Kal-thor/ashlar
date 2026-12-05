@@ -150,6 +150,7 @@ UNITS = {
     "ashlar-krohnkite-guard.service": ("oneshot", "tools/systemd"),
     "ashlar-login-order.service": ("oneshot", "tools/systemd"),
     "ashlar-reopen.service": ("oneshot", "tools/systemd"),
+    "ashlar-keybinds-pending.service": ("oneshot", "tools/systemd"),
     "ashlar-theme-extras.path": ("watch", "themes"),
     "ashlar-theme-extras.service": ("oneshot", "themes"),
 }

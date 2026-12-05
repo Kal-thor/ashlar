@@ -37,7 +37,8 @@ if(BUILD_TESTING)
         # the shared menu animation and the power menu card under it
         add_test(NAME overlayanim_qml COMMAND ${QMLTESTRUNNER} -input ${CMAKE_CURRENT_SOURCE_DIR}/../tools/overlay/tst_overlayanim.qml)
         add_test(NAME powermenu_qml COMMAND ${QMLTESTRUNNER} -input ${CMAKE_CURRENT_SOURCE_DIR}/../tools/power/tst_powermenu.qml)
-        set_tests_properties(thememanager_qml themepicker_qml overlayanim_qml powermenu_qml PROPERTIES
+        add_test(NAME keybindbackup_qml COMMAND ${QMLTESTRUNNER} -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_keybindbackup.qml)
+        set_tests_properties(thememanager_qml themepicker_qml overlayanim_qml powermenu_qml keybindbackup_qml PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_NO_XDG_DESKTOP_PORTAL=1" TIMEOUT 180)
     endif()
 endif()

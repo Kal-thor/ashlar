@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply the keybinds queued by install.sh --keys (once)
+# Source: tools/ashlar_keybinds.py (apply-pending). Without a queued file this does nothing.
+After=plasma-kwin_wayland.service graphical-session.target ashlar-login-order.service
+PartOf=graphical-session.target
+ConditionPathExists=%S/ashlar/keybinds-pending.json
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ashlar-keybinds apply-pending
+
+[Install]
+WantedBy=graphical-session.target

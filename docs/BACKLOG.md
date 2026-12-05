@@ -37,6 +37,7 @@ an upstream change.
 
 **Overlays and system**
 - Keybind cheat sheet (Meta+/), read live from the shortcut daemon, flags clashes
+- Keybind backup: export/import every global shortcut, everything or only Ashlar's keys, `install.sh --keys` — [KEYBIND-BACKUP.md](KEYBIND-BACKUP.md)
 - Power menu (Meta+X) — [POWER-MENU.md](POWER-MENU.md)
 - Battery saver (follows the Power Save profile)
 - `ashlar-doctor` health check and `ashlar-rebuild` after KWin updates — [HEALTH-AND-UPDATES.md](HEALTH-AND-UPDATES.md)
@@ -51,7 +52,7 @@ an upstream change.
   (`ashlar doctor|theme|wallpaper|zen|rules|reopen|keys|guard`), with `--help` per subcommand and
   shell completion. The old names stay as symlinks.
 - **Export / import the whole setup**: settings, scripts, keys and the border patch in one folder;
-  one command to restore it on another machine.
+  one command to restore it on another machine. (Keys are done: `ashlar-keybinds`; the rest is open.)
 - **Blades type-to-search**: filter-as-you-type in the Blades picker style. Letters are used for
   navigation (HJKL/QE) today, so this needs a separate search mode.
 - **Native swap split** (Hyprland `swapsplit`) and native preselect: needs the Krohnkite patch in

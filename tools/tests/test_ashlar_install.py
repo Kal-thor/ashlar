@@ -20,7 +20,8 @@ SRC = ai.SRC
 
 
 def args(**kw):
-    d = dict(dev=False, dry_run=False, no_border=False, no_build=True, purge=False, yes=True, verbose=False)
+    d = dict(dev=False, dry_run=False, no_border=False, no_build=True, purge=False, yes=True, verbose=False,
+             keys=None, keys_only_ashlar=False)
     d.update(kw)
     return SimpleNamespace(**d)
 
@@ -420,6 +421,57 @@ class InstallTest(Sandbox):
         (p.data / "wallpapers/AetherA").mkdir(parents=True)
         items = [str(x.relative_to(p.data)) for x in ai.theme_package_items(p)]
         self.assertEqual(items, ["plasma/look-and-feel/io.github.kal_thor.ashlar.aether.a", "wallpapers/AetherA"])
+
+
+class KeysTest(Sandbox):
+    """install.sh --keys FILE [--keys-only-ashlar]: queue an ashlar-keybinds export for the next login."""
+
+    def keys_file(self, data=None):
+        f = Path(self.tmp.name, "mine.json")
+        f.write_text(json.dumps(data or {"format": "ashlar-keybinds", "version": 1, "desktopFiles": {},
+                                         "shortcuts": [{"component": "kwin", "action": "A", "keys": [268435521]},
+                                                       {"component": "plasmashell", "action": "B", "keys": [268435522]}]}))
+        return f
+
+    def pending(self):
+        return self.home / ".local/state/ashlar/keybinds-pending.json"
+
+    def test_without_keys_nothing_is_queued(self):
+        inst, rc, out = self.install()
+        self.assertEqual(rc, 0)
+        self.assertFalse(self.pending().exists())
+        self.assertFalse([a for a in inst.actions if a.step == "keybinds"])
+        # the login unit that applies a queue is installed and enabled either way (no-op without a file)
+        self.assertTrue((self.paths.units / "ashlar-keybinds-pending.service").is_file())
+        self.assertIn("ashlar-keybinds-pending.service", inst.m["enabled_units"])
+        self.assertTrue((self.paths.bin / "ashlar-keybinds").exists())
+
+    def test_keys_are_queued_with_scope(self):
+        f = self.keys_file()
+        _, rc, out = self.install(dry_run=True, keys=str(f))
+        self.assertEqual(rc, 0)
+        self.assertFalse(self.pending().exists())
+        self.assertTrue(any("queue 2 shortcut(s)" in str(l) and "replacing yours" in str(l) for l in out.lines), out.lines)
+        _, rc, out = self.install(keys=str(f), keys_only_ashlar=True)
+        self.assertEqual(rc, 0)
+        q = json.loads(self.pending().read_text())
+        self.assertEqual((q["scope"], q["data"]["shortcuts"][0]["action"]), ("ashlar", "A"))
+        self.assertTrue(any("queue 1 shortcut(s)" in str(l) and "only Ashlar's keys" in str(l) for l in out.lines))
+
+    def test_xdg_state_home_is_honoured(self):
+        self.env["XDG_STATE_HOME"] = str(self.home / "st")
+        self.install(keys=str(self.keys_file()))
+        self.assertTrue((self.home / "st/ashlar/keybinds-pending.json").is_file())
+        self.assertFalse(self.pending().exists())
+
+    def test_parse_and_bad_file(self):
+        a = ai.parse(["install", "--keys", "x.json", "--keys-only-ashlar"])
+        self.assertEqual((a.keys, a.keys_only_ashlar), ("x.json", True))
+        self.assertEqual((ai.parse(["install"]).keys, ai.parse(["install"]).keys_only_ashlar), (None, False))
+        with self.assertRaises(SystemExit):
+            ai.parse(["install", "--keys-only-ashlar"])
+        bad = self.keys_file({"format": "nope"})
+        self.assertEqual(ai.main(["install", "--keys", str(bad), "--dry-run"]), 2)
 
 
 class KcmStampTest(unittest.TestCase):

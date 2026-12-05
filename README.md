@@ -48,6 +48,8 @@ and every part can be switched off from one settings page.
 
 **Overlays and helpers**
 - Keybind cheat sheet (Meta+/), read live from your shortcut settings.
+- Keybind backup: export every global shortcut to a file and import it here or on another machine
+  (everything, or only Ashlar's keys), from the settings page or `ashlar-keybinds`.
 - Keyboard power menu (Meta+X).
 - Battery saver (turns effects down on battery).
 - `ashlar-doctor`: one read-only health check with a fix for every problem it finds.
@@ -85,12 +87,24 @@ From a clone of this repository, as your normal user (no sudo):
 
 Then **log out and back in**, open **System Settings › Ashlar**, switch on what you want and run
 `ashlar-doctor` to check the result. The installer never touches the running KWin and doesn't write
-your KWin, shortcut or Krohnkite settings; a few Ashlar scripts are on by default, the rest are
+your KWin, shortcut or Krohnkite settings (shortcuts only with `--keys`, below); a few Ashlar scripts are on by default, the rest are
 switched on from the settings page.
 
 Options: `--dev` (symlink the commands to this clone instead of copying it: for working on Ashlar),
 `--no-border` (skip the animated focus border), `--no-build` (skip everything compiled: settings
 page, KWin plugins, border, battery-saver watcher), `--dry-run`, `--help`.
+
+**Bringing your keybinds along (optional).** On the old machine, export them (settings page ›
+Desktops & keys › Your keys › Export…, or `ashlar-keybinds export ~/my-keys.json`). On the new one:
+
+```sh
+./install.sh --keys ~/my-keys.json                     # every shortcut in the file replaces the one here
+./install.sh --keys ~/my-keys.json --keys-only-ashlar  # only the window-manager keys; KDE/app keys stay
+```
+
+Without `--keys` you get Ashlar's default keys. The file is applied once at the next login, after
+your current shortcuts are saved to `~/.local/state/ashlar/keybinds-backups/` (import that file to
+undo). See [`docs/KEYBIND-BACKUP.md`](docs/KEYBIND-BACKUP.md).
 
 What it installs (listed in `~/.local/share/ashlar/install-manifest.json`):
 
@@ -103,7 +117,8 @@ What it installs (listed in `~/.local/share/ashlar/install-manifest.json`):
 - the `ashlar-*` commands and `ktheme` in `~/.local/bin/`
 - the D-Bus helper service in `~/.local/share/dbus-1/services/`
 - the user services in `~/.config/systemd/user/`. A first install enables them (rebuild after KWin
-  updates, Krohnkite update check, theme extras, battery saver, login-order fix, reopen apps); they
+  updates, Krohnkite update check, theme extras, battery saver, login-order fix, reopen apps, a
+  one-shot that applies keybinds queued with `--keys`); they
   start at the next login and each can be switched off on the settings page.
 
 ## Update

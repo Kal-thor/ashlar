@@ -2229,6 +2229,17 @@ KCM.SimpleKCM {
                 text: i18n("Edit Keyboard Shortcuts… (Meta+K)")
                 onClicked: kcm.openShortcuts()
             }
+            KeybindBackup {
+                objectName: "keybindBackup"
+                Kirigami.FormData.label: i18n("Your keys:")
+                Kirigami.FormData.labelAlignment: Qt.AlignTop   // next to the buttons, not the status below
+                backend: QtObject {
+                    readonly property bool busy: kcm.keybindsBusy
+                    signal finished(var args, bool ok, string error, var result)
+                    function run(args) { return kcm.keybinds(args) }
+                    Component.onCompleted: kcm.keybindsFinished.connect(finished)
+                }
+            }
 
             // ================= Power menu (kwin/power-menu) =================
             Kirigami.Separator { objectName: "powerSection"; Kirigami.FormData.isSection: true; Kirigami.FormData.label: i18n("Power menu") }

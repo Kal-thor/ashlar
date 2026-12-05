@@ -62,6 +62,7 @@ COMMANDS = {
     "ashlar-zen": "tools/ashlar_zen.py",
     "ashlar-krohnkite-guard": "tools/ashlar-krohnkite-guard",
     "ashlar-pad-monocle-key": "tools/ashlar-pad-monocle-key",
+    "ashlar-keybinds": "tools/ashlar_keybinds.py",
     "ashlar-wallpaper-theme": "themes/ashlar-wallpaper-theme",
     "ashlar-aether-bridge": "themes/ashlar-aether-bridge",
     "ktheme": "themes/ktheme/ktheme.py",
@@ -78,6 +79,7 @@ DEFAULT_ENABLED_UNITS = [
     "ashlar-krohnkite-guard.path", "ashlar-krohnkite-guard.service",
     "ashlar-theme-extras.path", "ashlar-theme-extras.service",
     "ashlar-battery-saver.service", "ashlar-login-order.service", "ashlar-reopen.service",
+    "ashlar-keybinds-pending.service",
 ]
 DBUS_NAME = "io.github.kal_thor.Ashlar.Helper.service"
 DBUS_TEMPLATE = "tools/dbus/" + DBUS_NAME
@@ -792,6 +794,7 @@ class Installer:
         self.plan_commands()
         self.plan_dbus_env()
         self.plan_units()
+        self.plan_keybinds()
         self.plan_kcm()
         self.plan_rebuild()
         self.plan_obsolete()
@@ -985,6 +988,29 @@ class Installer:
             self.add("units", "systemctl --user enable " + " ".join(enable)
                      + (" (simulated: .wants links)" if self.sd.simulate else "") + "; they start at the next login",
                      lambda: self.sd.enable(enable))
+
+    def plan_keybinds(self):
+        """--keys FILE: queue an ashlar-keybinds export; ashlar-keybinds-pending.service applies it
+        once at the next login, after KWin has started (the running session is never touched)."""
+        src = getattr(self.args, "keys", None)
+        if not src:
+            return
+        import ashlar_keybinds as kb
+        data = kb.load_export(src)    # already checked in main(); re-read so the queue is what was checked
+        only = bool(getattr(self.args, "keys_only_ashlar", False))
+        dst = Path(self.env.get("XDG_STATE_HOME") or self.paths.local / "state") / "ashlar" / "keybinds-pending.json"
+        n = sum(1 for r in data["shortcuts"] if not only or r["component"] == kb.ASHLAR_COMPONENT)
+
+        def do():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name("." + dst.name + ".new")
+            tmp.write_text(json.dumps({"scope": "ashlar" if only else "all", "source": str(Path(src).resolve()),
+                                       "queued": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "data": data},
+                                      indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, dst)
+        self.add("keybinds", f"queue {n} shortcut(s) from {src} ("
+                 + ("only Ashlar's keys" if only else "every shortcut in the file, replacing yours")
+                 + f"): applied once at the next login, previous keys backed up first ({dst})", do)
 
     def plan_kcm(self):
         p = self.paths
@@ -1402,6 +1428,13 @@ def parse(argv):
         ap.add_argument("--no-build", action="store_true",
                         help="skip the compiled parts (settings page, KWin plugins, border, battery-saver watcher)")
         ap.add_argument("--yes", "-y", action="store_true", help="accepted for symmetry; install doesn't prompt")
+        ap.add_argument("--keys", metavar="FILE",
+                        help="also put your own keybinds on this machine: a file from 'ashlar-keybinds export' "
+                             "(or Ashlar's settings page). Applied once at the next login; every shortcut in the "
+                             "file replaces the one here. Without it you get Ashlar's default keys")
+        ap.add_argument("--keys-only-ashlar", action="store_true",
+                        help="with --keys: take only the window-manager keys from the file (Ashlar, Krohnkite, "
+                             "KWin) and leave KDE's and the apps' shortcuts as they are here")
     else:
         ap = argparse.ArgumentParser(prog="uninstall.sh", description=(
             "Remove Ashlar: units, KWin scripts/effects, settings page, plugins, commands, D-Bus and env files, "
@@ -1414,8 +1447,11 @@ def parse(argv):
     ap.add_argument("--verbose", "-v", action="store_true", help="list more detail")
     a = ap.parse_args(argv[1:])
     a.command = cmd
-    for k in ("dev", "no_border", "no_build", "purge"):
+    for k in ("dev", "no_border", "no_build", "purge", "keys_only_ashlar"):
         setattr(a, k, getattr(a, k, False))
+    a.keys = getattr(a, "keys", None)
+    if a.keys_only_ashlar and not a.keys:
+        ap.error("--keys-only-ashlar needs --keys FILE")
     return a
 
 
@@ -1430,6 +1466,13 @@ def main(argv=None) -> int:
             return u.execute(args.dry_run)
         print(f"Ashlar {version_string()} ({'dev: commands point at ' + str(SRC) if args.dev else 'copy install'})"
               + (" -- dry run" if args.dry_run else ""))
+        if args.keys:
+            import ashlar_keybinds as kb
+            try:
+                kb.load_export(args.keys)
+            except kb.KeybindError as e:
+                out.fail(f"--keys: {e}")
+                return 2
         pf = Preflight(args, paths, out)
         if not pf.run():
             out.fail("preflight failed: nothing was changed. Install the missing parts above and run again.")
