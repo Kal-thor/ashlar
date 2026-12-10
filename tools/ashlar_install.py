@@ -114,7 +114,8 @@ HINTS = {
              "kf": "kcmutils kconfig kcoreaddons ki18n kservice kglobalaccel kpackage", "kwin": "kwin",
              "epoxy": "libepoxy", "magick": "imagemagick", "ffmpeg": "ffmpeg", "qdbus6": "qt6-tools",
              "kpackagetool6": "kpackage", "notify-send": "libnotify", "libsystemd": "systemd-libs",
-             "kconfig": "kconfig", "git": "git", "border": "kwin-effect-rounded-corners-git (AUR)"},
+             "kconfig": "kconfig", "git": "git", "border": "kwin-effect-rounded-corners-git (AUR)",
+             "vulkan": "vulkan-headers"},
     "fedora": {"python": "python3", "uv": "uv", "cmake": "cmake", "ninja": "ninja-build", "cxx": "gcc-c++",
                "ecm": "extra-cmake-modules", "qt": "qt6-qtbase-devel qt6-qtdeclarative-devel",
                "kf": "kf6-kcmutils-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-ki18n-devel "
@@ -122,7 +123,7 @@ HINTS = {
                "kwin": "kwin-devel", "epoxy": "libepoxy-devel", "magick": "ImageMagick",
                "ffmpeg": "ffmpeg-free (or ffmpeg from RPM Fusion)", "qdbus6": "qt6-qttools",
                "kpackagetool6": "kf6-kpackage", "notify-send": "libnotify", "libsystemd": "systemd-devel",
-               "kconfig": "kf6-kconfig", "git": "git", "border": None},
+               "kconfig": "kf6-kconfig", "git": "git", "border": None, "vulkan": "vulkan-headers"},
     "debian": {"python": "python3 python3-venv", "uv": "uv (pipx install uv)", "cmake": "cmake",
                "ninja": "ninja-build", "cxx": "g++", "ecm": "extra-cmake-modules",
                "qt": "qt6-base-dev qt6-declarative-dev",
@@ -131,14 +132,15 @@ HINTS = {
                "kwin": "kwin-dev", "epoxy": "libepoxy-dev", "magick": "imagemagick (needs ImageMagick 7: `magick`)",
                "ffmpeg": "ffmpeg", "qdbus6": "qt6-tools-dev-tools", "kpackagetool6": "kpackagetool6",
                "notify-send": "libnotify-bin", "libsystemd": "libsystemd-dev pkg-config", "kconfig": "kf6-kconfig-bin",
-               "git": "git", "border": None},
+               "git": "git", "border": None, "vulkan": "libvulkan-dev"},
     "suse": {"python": "python3", "uv": "uv", "cmake": "cmake", "ninja": "ninja", "cxx": "gcc-c++",
              "ecm": "kf6-extra-cmake-modules", "qt": "qt6-base-devel qt6-declarative-devel",
              "kf": "kf6-kcmutils-devel kf6-kconfig-devel kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kservice-devel "
                    "kf6-kglobalaccel-devel kf6-kpackage-devel",
              "kwin": "kwin6-devel", "epoxy": "libepoxy-devel", "magick": "ImageMagick", "ffmpeg": "ffmpeg-7",
              "qdbus6": "qt6-tools-qdbus", "kpackagetool6": "kf6-kpackage", "notify-send": "libnotify-tools",
-             "libsystemd": "systemd-devel", "kconfig": "kf6-kconfig", "git": "git", "border": None},
+             "libsystemd": "systemd-devel", "kconfig": "kf6-kconfig", "git": "git", "border": None,
+             "vulkan": "vulkan-headers"},
 }
 
 TIMEOUT_SHORT, TIMEOUT_PKG, TIMEOUT_VENV, TIMEOUT_BUILD = 20, 120, 600, 1800
@@ -670,7 +672,12 @@ class Preflight:
             o.ok("KWin development files (cursor focus, resize mode)")
         else:
             missing = [x for x in ("KWin", "epoxy") if not probe.get(x)]
-            self.need(False, f"KWin development files not found ({', '.join(missing)})", "kwin", hard=False,
+            # KWin 6.8.4+ pulls in Vulkan from its CMake config: without the headers
+            # find_package(KWin) fails even though kwin's own files are there.
+            vulkan_cause = not probe.get("KWin") and probe.get("Vulkan") is False
+            what = ("Vulkan headers not found (KWin's CMake config needs them)" if vulkan_cause
+                    else f"KWin development files not found ({', '.join(missing)})")
+            self.need(False, what, "vulkan" if vulkan_cause else "kwin", hard=False,
                       lost="skipping the compiled KWin plugins and the animated border: no cursor-follows-focus / "
                            "popup-aware hover focus, the Meta+R resize mode loses its keyboard grab, and the focus "
                            "border stays the stock one")
@@ -723,6 +730,8 @@ foreach(c KCMUtils Config CoreAddons I18n Service GlobalAccel Package)
   find_package(KF6${c} QUIET)
   message(STATUS "PROBE KF6${c}=${KF6${c}_FOUND}")
 endforeach()
+find_package(Vulkan QUIET)
+message(STATUS "PROBE Vulkan=${Vulkan_FOUND}")
 find_package(KWin QUIET)
 message(STATUS "PROBE KWin=${KWin_FOUND}")
 find_package(epoxy QUIET)

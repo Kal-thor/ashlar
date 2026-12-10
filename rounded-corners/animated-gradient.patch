@@ -1,8 +1,8 @@
 diff --git a/src/Effect.cpp b/src/Effect.cpp
-index ed99c9f..219e714 100644
+index 77c6c0b..7d0aca7 100644
 --- a/src/Effect.cpp
 +++ b/src/Effect.cpp
-@@ -83,6 +83,7 @@ void ShapeCorners::Effect::WriteBreezeConfig(bool set_disabled)
+@@ -89,6 +89,7 @@ void ShapeCorners::Effect::WriteBreezeConfig(bool set_disabled)
  
  ShapeCorners::Effect::Effect()
  {
@@ -10,7 +10,7 @@ index ed99c9f..219e714 100644
      // Read configuration and initialize the effect.
      reconfigure(ReconfigureAll);
  
-@@ -112,6 +113,8 @@ void ShapeCorners::Effect::reconfigure(const ReconfigureFlags flags)
+@@ -124,6 +125,8 @@ void ShapeCorners::Effect::reconfigure(const ReconfigureFlags flags)
  
      // Reload configuration settings.
      Config::self()->read();
@@ -19,13 +19,10 @@ index ed99c9f..219e714 100644
  
      if (!m_animation) {
          m_animation = std::make_unique<Animation>();
-@@ -202,6 +205,30 @@ void ShapeCorners::Effect::prePaintWindow(KWin::EffectWindow *kwindow, KWin::Win
- #endif // KWIN_EFFECT_API_VERSION >= 237
- }
- 
-+void ShapeCorners::Effect::postPaintScreen()
-+{
-+    OffscreenEffect::postPaintScreen();
+@@ -223,6 +226,24 @@ void ShapeCorners::Effect::postPaintScreen()
+             window->w->addRepaintFull();
+         }
+     }
 +    // Queue the NEXT frame after KWin has consumed this frame's damage.
 +    // Doing this in prePaintWindow makes an idle window stop animating.
 +    auto *kwindow = KWin::effects->activeWindow();
@@ -44,24 +41,9 @@ index ed99c9f..219e714 100644
 +        kwindow->addRepaint(KWin::RectF(0, 0, band, h));
 +        kwindow->addRepaint(KWin::RectF(w - band, 0, band, h));
 +    }
-+
-+}
-+
- bool ShapeCorners::Effect::supported()
- {
-     // The effect is supported if OpenGL compositing is enabled.
-diff --git a/src/Effect.h b/src/Effect.h
-index a457746..221428a 100644
---- a/src/Effect.h
-+++ b/src/Effect.h
-@@ -70,6 +70,7 @@ namespace ShapeCorners
-          * @param flags The reconfiguration flags.
-          */
-         void reconfigure(ReconfigureFlags flags) override;
-+        void postPaintScreen() override;
+ }
  
-         /**
-          * @brief Prepares a window for painting.
+ bool ShapeCorners::Effect::supported()
 diff --git a/src/Shader.cpp b/src/Shader.cpp
 index d1a589a..d387efb 100644
 --- a/src/Shader.cpp
@@ -209,7 +191,7 @@ index 546d922..f73f1de 100644
      config.secondOutline.size = static_cast<float>(Config::secondOutlineThickness());
      config.secondOutline.color1 =
 diff --git a/src/kcm/options.kcfg b/src/kcm/options.kcfg
-index 4c34714..f5b9e02 100644
+index 4c34714..b777ab2 100644
 --- a/src/kcm/options.kcfg
 +++ b/src/kcm/options.kcfg
 @@ -135,6 +135,14 @@
