@@ -64,41 +64,30 @@ console.log('PASS fullscreen: pads, shell, popups, minimized, non-fullscreenable
 
 // ---- Fill (Hyprland fullscreen 1) -------------------------------------------
 {
-  // Two tiles with 10 px outer gaps: fill = their union = work area minus gaps.
+  // Two tiles with 10 px outer gaps: fill = the whole work area, no gaps, panel kept.
   const t=setup(),a=t.win(),b=t.win({frameGeometry:{x:962,y:10,width:948,height:1030}});t.ws.activeWindow=b;
   t.keys.FillToggle.f();t.flush();
   assert.equal(b.maximizeMode,3,'filled window is natively maximized, so Krohnkite keeps its tile slot');
-  assert.equal(geo(b),R(10,10,1900,1030));
+  assert.equal(geo(b),R(0,0,1920,1050));
   assert.equal(geo(a),R(10,10,947,1030),'other tiles untouched');
   t.keys.FillToggle.f();t.flush();
   assert.equal(b.maximizeMode,0);assert.equal(geo(b),R(962,10,948,1030));
-  console.log('PASS fill: work area minus the current outer gaps, exact tile restored on toggle');
+  console.log('PASS fill: the whole work area without gaps, exact tile restored on toggle');
 }
 {
-  const t=setup(),w=t.win({frameGeometry:{x:0,y:0,width:1920,height:1050}});t.ws.activeWindow=w;   // smart gaps sole tile
+  // A sole tile with normal gaps: fill must visibly grow it (it used to be a no-op).
+  const t=setup(),w=t.win({frameGeometry:{x:10,y:10,width:1900,height:1030}});t.ws.activeWindow=w;
   t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(0,0,1920,1050));
-  console.log('PASS fill: a smart-gaps sole tile fills the whole work area');
-}
-{
-  // Tiles elsewhere (other desktop, other output, minimized, pads, floating) do not count.
-  const t=setup(),w=t.win({frameGeometry:{x:500,y:300,width:700,height:400}});
-  t.win({desktops:[t.d2],frameGeometry:{x:0,y:0,width:1920,height:1050}});
-  t.win({output:{name:'HDMI'},frameGeometry:{x:0,y:0,width:1920,height:1050}});
-  t.win({minimized:true,frameGeometry:{x:0,y:0,width:1920,height:1050}});
-  t.win({keepBelow:false,frameGeometry:{x:0,y:0,width:1920,height:1050}});
-  t.ws.activeWindow=w;t.keys.FillToggle.f();t.flush();
-  assert.equal(geo(w),R(500,300,700,400),'only its own tile counts');
-  console.log('PASS fill: only tiles on the current desktop and output define the gaps');
+  t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(10,10,1900,1030));
+  console.log('PASS fill: a sole gapped tile grows to the work area and comes back');
 }
 {
   const t=setup(),f=t.win({keepBelow:false,frameGeometry:{x:300,y:200,width:600,height:400}});
   t.win();t.win({frameGeometry:{x:962,y:10,width:948,height:1030}});t.ws.activeWindow=f;
-  t.keys.FillToggle.f();t.flush();assert.equal(geo(f),R(10,10,1900,1030),'floating window fills the tiled area');
+  t.keys.FillToggle.f();t.flush();assert.equal(geo(f),R(0,0,1920,1050),'floating window fills the work area');
   assert.equal(f.keepBelow,false);assert.equal(f.keepAbove,false);
   t.keys.FillToggle.f();t.flush();assert.equal(geo(f),R(300,200,600,400),'floating geometry restored');
-  const u=setup(),g=u.win({keepBelow:false,frameGeometry:{x:300,y:200,width:600,height:400}});u.ws.activeWindow=g;
-  u.keys.FillToggle.f();u.flush();assert.equal(geo(g),R(0,0,1920,1050),'no tiles: the work area');
-  console.log('PASS fill: floating windows fill the tiled area (work area when no tiles) and get their geometry back');
+  console.log('PASS fill: floating windows fill the work area and get their geometry back');
 }
 for(const [name,props] of [['pad',{keepAbove:true,skipSwitcher:true,skipPager:true,keepBelow:false}],
     ['PiP',{caption:'Picture-in-Picture',keepBelow:false}],['not maximizable',{maximizable:false}],
@@ -111,8 +100,8 @@ console.log('PASS fill: pads, PiP, shell, minimized and non-maximizable windows 
   // KWin re-fits a maximized window to the full maximize area when the work area changes.
   const t=setup(),w=t.win();t.win({frameGeometry:{x:962,y:10,width:948,height:1030}});t.ws.activeWindow=w;
   t.keys.FillToggle.f();t.flush();
-  w.frameGeometry=Object.assign({},AREA);w.frameGeometryChanged();t.flush();
-  assert.equal(geo(w),R(10,10,1900,1030),'fill re-applied after a re-fit');
+  w.frameGeometry={x:0,y:0,width:1920,height:1080};w.frameGeometryChanged();t.flush();
+  assert.equal(geo(w),R(0,0,1920,1050),'fill re-applied after a re-fit');
   w.resize=true;w.frameGeometry={x:10,y:10,width:800,height:600};w.frameGeometryChanged();t.flush();
   assert.equal(geo(w),R(10,10,800,600),'interactive resize is never fought');
   console.log('PASS fill: re-applied after KWin re-fits it, never fights an interactive resize');
@@ -122,7 +111,7 @@ console.log('PASS fill: pads, PiP, shell, minimized and non-maximizable windows 
   t.keys.FillToggle.f();t.flush();
   w.setMaximize(false,false);t.flush();               // e.g. Meta+Shift+M
   assert.equal(geo(w),R(10,10,947,1030));
-  t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(10,10,1900,1030),'unmaximized elsewhere: next press fills again');
+  t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(0,0,1920,1050),'unmaximized elsewhere: next press fills again');
   console.log('PASS fill: forgets a window unmaximized by other means');
 }
 {
@@ -135,7 +124,7 @@ console.log('PASS fill: pads, PiP, shell, minimized and non-maximizable windows 
   // Fill on a fullscreen window leaves fullscreen and fills; fullscreen on a filled window and back keeps the fill.
   const t=setup(),w=t.win();t.win({frameGeometry:{x:962,y:10,width:948,height:1030}});t.ws.activeWindow=w;
   w.fullScreen=true;t.keys.FillToggle.f();t.flush();
-  assert.equal(w.fullScreen,false);assert.equal(w.maximizeMode,3);assert.equal(geo(w),R(10,10,1900,1030));
+  assert.equal(w.fullScreen,false);assert.equal(w.maximizeMode,3);assert.equal(geo(w),R(0,0,1920,1050));
   t.keys.FullscreenToggle.f();assert.equal(w.fullScreen,true);t.keys.FullscreenToggle.f();
   assert.equal(w.maximizeMode,3,'still filled after leaving fullscreen');
   t.keys.FillToggle.f();t.flush();assert.equal(w.maximizeMode,0);assert.equal(geo(w),R(10,10,947,1030));
@@ -145,7 +134,7 @@ console.log('PASS fill: pads, PiP, shell, minimized and non-maximizable windows 
   // A natively maximized window (Meta+Shift+M) is converted to fill; the next press restores it.
   const t=setup(),w=t.win(),o=t.win({frameGeometry:{x:962,y:10,width:948,height:1030}});t.ws.activeWindow=w;
   w.setMaximize(true,true);o.frameGeometry={x:10,y:10,width:1900,height:1030};  // Krohnkite gives the sibling the area
-  t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(10,10,1900,1030));
+  t.keys.FillToggle.f();t.flush();assert.equal(geo(w),R(0,0,1920,1050));
   t.keys.FillToggle.f();t.flush();assert.equal(w.maximizeMode,0);assert.equal(geo(w),R(10,10,947,1030));
-  console.log('PASS fill: a maximized window gets gaps, then its tile back');
+  console.log('PASS fill: a maximized window becomes a fill, then gets its tile back');
 }

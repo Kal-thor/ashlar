@@ -992,7 +992,7 @@ KCM.SimpleKCM {
             QQC2.Label {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 24
                 wrapMode: Text.WordWrap
-                text: i18n("Fill keeps the window in its tile slot and sizes it to the tiled area (work area minus the current gaps); pressing it again puts it back in the exact tile. Both stay on across desktop switches. Scratchpad windows are left alone.")
+                text: i18n("Fill keeps the window in its tile slot and sizes it to the whole work area without gaps (the panel stays); pressing it again puts it back in the exact tile. Both stay on across desktop switches. Scratchpad windows are left alone.")
                 color: Kirigami.Theme.disabledTextColor
             }
             Check {

@@ -114,19 +114,20 @@ try:
     # --- real fullscreen (Hyprland fullscreen 0) ---
     action('FullscreenToggle')
     w = window(B)
-    check('Meta+F: fullscreen 1920x1080 at 0,0', w['fs'] and w['geometry'] == {'x': 0, 'y': 0, 'width': 1920, 'height': 1080}, w['geometry'])
+    check('Meta+Shift+F: fullscreen 1920x1080 at 0,0', w['fs'] and w['geometry'] == {'x': 0, 'y': 0, 'width': 1920, 'height': 1080}, w['geometry'])
     check('fullscreen window left the tiled (below) layer', not w['below'], w)
     sp.run(['spectacle', '-b', '-n', '-f', '-o', str(EVID/'fullscreen.png')], check=False, timeout=15); time.sleep(1.5)
     action('FullscreenToggle')
     w = window(B)
-    check('Meta+F again: exact tile restored and tiled', not w['fs'] and w['below'] and w['geometry'] == tb, {'got': w['geometry'], 'tile': tb})
+    check('Meta+Shift+F again: exact tile restored and tiled', not w['fs'] and w['below'] and w['geometry'] == tb, {'got': w['geometry'], 'tile': tb})
     check('sibling back in its tile', g(A) == ta, g(A))
 
     # --- fill (Hyprland fullscreen 1) ---
-    want = union([ta, tb])
+    tiled = union([ta, tb])
+    want = out
     action('FillToggle')
     w = window(B)
-    check('Meta+Shift+F: fill = work area minus gaps (union of tiles)', w['geometry'] == want and w['max'] == 3,
+    check('Meta+F: fill = the whole work area, no gaps', w['geometry'] == want and w['max'] == 3,
           {'got': w['geometry'], 'want': want, 'area': out})
     check('fill keeps the panel visible (inside the work area)', w['geometry']['y'] + w['geometry']['height'] <= out['y'] + out['height'], out)
     time.sleep(1.0)
@@ -134,7 +135,7 @@ try:
     sp.run(['spectacle', '-b', '-n', '-f', '-o', str(EVID/'fill.png')], check=False, timeout=15); time.sleep(1.5)
     action('FillToggle')
     w = window(B)
-    check('Meta+Shift+F again: exact tile restored', w['geometry'] == tb and w['max'] == 0 and w['below'], {'got': w['geometry'], 'tile': tb})
+    check('Meta+F again: exact tile restored', w['geometry'] == tb and w['max'] == 0 and w['below'], {'got': w['geometry'], 'tile': tb})
     check('sibling back in its tile after fill', g(A) == ta, g(A))
 
     # --- resize mode / Meta+= on a filled window are ignored ---
@@ -160,7 +161,7 @@ try:
     fg = g(B); sole = g(A)
     check('B floats, A takes the whole tiled area', not window(B)['below'] and window(A)['below'], {'B': fg, 'A': sole})
     action('FillToggle')
-    check('floating fill = tiled area', g(B) == sole and window(B)['max'] == 3, {'got': g(B), 'want': sole})
+    check('floating fill = work area', g(B) == want and window(B)['max'] == 3, {'got': g(B), 'want': want})
     action('FillToggle')
     check('floating geometry restored', g(B) == fg and not window(B)['below'], {'got': g(B), 'want': fg})
     action('KrohnkiteToggleFloat', wait=1.2)
@@ -169,7 +170,7 @@ try:
     # --- closing a filled window: the sibling gets the space, nothing stale ---
     action('FillToggle')
     apps[1].terminate(); apps[1].wait(timeout=10); time.sleep(1.2)
-    check('closing a filled window retiles the rest', g(A) == want and window(A)['below'], g(A))
+    check('closing a filled window retiles the rest', g(A) == tiled and window(A)['below'], g(A))
     j = cmd('journalctl', '--user', '--since', '3 minutes ago', '-o', 'cat', '--no-pager')
     errs = [l for l in j.splitlines() if 'ashlar-fullscreen-fill' in l and ('Error' in l or 'TypeError' in l)]
     check('no script errors in the journal', not errs, errs[:3])

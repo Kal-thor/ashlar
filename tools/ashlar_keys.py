@@ -112,7 +112,7 @@ RULES = [
     ("kwin", r"FloatSnapBottomLeft", "Windows", "Snap floating window: bottom-left quarter"),
     ("kwin", r"FloatSnapBottomRight", "Windows", "Snap floating window: bottom-right quarter"),
     ("kwin", r"FullscreenToggle", "Windows", "Fullscreen"),
-    ("kwin", r"FillToggle", "Windows", "Fill the screen (keeps gaps and panel, stays tiled)"),
+    ("kwin", r"FillToggle", "Windows", "Fill the screen (no gaps, keeps the panel, stays tiled)"),
     ("kwin", r"Preselect(Left|Right|Up|Down)", "Tiling layouts", "Dwindle: next window opens {0}"),
     ("kwin", r"ScratchpadMonocle", "Tiling layouts", "Monocle (the scratchpad when it's open, else the desktop)"),
     ("kwin", r"KrohnkiteRotatePart", "Tiling layouts", "Dwindle: toggle split direction (togglesplit)"),

@@ -1,14 +1,14 @@
 # Fullscreen, fill and dwindle split controls
 
 Hyprland-style fullscreen modes and dwindle split controls on top of Krohnkite: real fullscreen,
-a "fill" that covers the work area but keeps the gaps and the tile slot, toggling a split's
+a "fill" that covers the whole work area (no gaps, panel stays) and keeps the tile slot, toggling a split's
 direction, and choosing which side the next window opens on.
 
 ## Keys
 
 | Key | Action | Provided by |
 |---|---|---|
-| Meta+F | Fill: work area minus the current gaps, panel stays, tile slot kept (Hyprland `fullscreen 1`) | `kwin/fullscreen-fill` `FillToggle` |
+| Meta+F | Fill: the whole work area without gaps, panel stays, tile slot kept (Hyprland `fullscreen 1`) | `kwin/fullscreen-fill` `FillToggle` |
 | Meta+Shift+F | Real fullscreen on/off (Hyprland `fullscreen 0`) | `kwin/fullscreen-fill` `FullscreenToggle` |
 | Meta+J | Toggle the focused window's split, side by side ⇄ stacked (Hyprland `togglesplit`) | stock Krohnkite `KrohnkiteRotatePart` |
 | Meta+Ctrl+Shift+H / J / K / L | Next window opens left / below / above / right of the focused tile (Hyprland `layoutmsg preselect`) | `kwin/dwindle-splits` `Preselect{Left,Down,Up,Right}` |
@@ -23,12 +23,11 @@ owner of every key; `--check` changes nothing. Meta+Shift+H/J/K/L (move) and Met
   tileable, on the normal layer (covers the panel), and its dwindle leaf is kept, so leaving
   fullscreen restores the exact tile.
 - **Fill** maximizes the window natively (Krohnkite: `NativeMaximized`, leaf kept) and sets its
-  frame to the bounding box of the tiles on its desktop and output, i.e. the work area minus the
-  outer gaps currently in effect. That follows Zen, smart gaps and per-output overrides without
-  reading Krohnkite's config. Pressing it again unmaximizes: KWin restores the previous geometry and
+  frame to the whole work area of its output (`clientArea(PlacementArea)`): no gaps, the panel
+  stays visible, so it visibly grows even a sole tile. Pressing it again unmaximizes: KWin restores the previous geometry and
   Krohnkite re-tiles the window into its slot. Other tiles take the space behind the filled window
   and shrink back afterwards (`ashlar_resize_repaint` repaints those shrinks).
-- A floating window fills the tiled area (the work area if the desktop has no tiles) and gets its
+- A floating window fills the work area the same way and gets its
   floating geometry back afterwards. Pinned windows can use both modes and keep their pin flags.
 - If KWin re-fits a filled window (work-area change), the fill is re-applied, at most 3 times per
   fill; interactive resizes are never fought. KWin's own maximize on a filled window unmaximizes it

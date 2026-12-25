@@ -9,8 +9,8 @@ class FullscreenAndSplitKeysTest(unittest.TestCase):
     def test_fullscreen_and_fill_are_in_windows_group(self):
         self.assertEqual(describe('kwin', 'FullscreenToggle', 'Fullscreen: toggle (Hyprland fullscreen 0)'),
                          ('Windows', 'Fullscreen'))
-        self.assertEqual(describe('kwin', 'FillToggle', 'Fill the screen, keep gaps and panel'),
-                         ('Windows', 'Fill the screen (keeps gaps and panel, stays tiled)'))
+        self.assertEqual(describe('kwin', 'FillToggle', 'Fill the screen, keep the panel'),
+                         ('Windows', 'Fill the screen (no gaps, keeps the panel, stays tiled)'))
 
     def test_preselect_labels_end_in_a_direction(self):
         for d in ('Left', 'Right', 'Up', 'Down'):
